@@ -4,7 +4,7 @@ import { acceptDelaySuffix } from "./accept-delay";
 import { EVENT_LABEL } from "./labels";
 import { prisma } from "./prisma";
 import { scheduleBomDraft, scheduleBomDraftsForContact } from "./bom-draft";
-import { applyEventAutomations, cancelFollowUps } from "./reminders";
+import { applyEventAutomations, cancelFollowUps, syncStaleInviteTx } from "./reminders";
 import { MEETING_TYPES, OUTCOME_TYPES } from "./meeting-sync-core";
 import { computeStage } from "./stage";
 
@@ -156,6 +156,7 @@ export async function deleteContactEvent(eventId: string): Promise<DeleteResult>
     await recomputeStage(tx, event.contactId);
     // usunięto jedyne pytanie o rozmowę → jego automatyczne przypomnienia tracą sens
     if (event.type === "ASKED_OPEN" && (await tx.contactEvent.count({ where: { contactId: event.contactId, type: "ASKED_OPEN" } })) === 0) await cancelFollowUps(tx, event.contactId);
+    await syncStaleInviteTx(tx, event.contactId, { create: false });
     let delay = "";
     if (event.type === "ACCEPTED") {
       const invites = await tx.contactEvent.findMany({ where: { contactId: event.contactId, type: "INVITE_SENT" }, select: { type: true, occurredAt: true, dateUnknown: true } });
@@ -185,10 +186,15 @@ export async function setArchivedTx(
       : { archived: false, archiveReason: null, archivedAt: null },
   });
   // Anulowanie zostawia wiersze (CANCELED), a synchronizacja sama usuwa ich wydarzenia z kalendarza Google.
-  const canceled =
-    reason && opts.cancelReminders
-      ? (await tx.reminder.updateMany({ where: { contactId, status: "OPEN" }, data: { status: "CANCELED", syncState: "PENDING", syncAttempts: 0, syncError: null } })).count
-      : 0;
+  // Przypomnienie o archiwizacji (INVITE_STALE) po archiwizacji nie ma sensu, więc znika niezależnie od wyboru.
+  const canceled = reason
+    ? (
+        await tx.reminder.updateMany({
+          where: { contactId, status: "OPEN", ...(opts.cancelReminders ? {} : { kind: "INVITE_STALE" }) },
+          data: { status: "CANCELED", syncState: "PENDING", syncAttempts: 0, syncError: null },
+        })
+      ).count
+    : 0;
   await logActivity(
     {
       source: opts.source ?? "UI",

@@ -58,6 +58,13 @@ Schemat bazy: `prisma/schema.prisma`.
   import i skrypty nie pytają (domyślnie przypomnienia powstają).
   Wyjątek: `NOT_NOW` („Nie teraz", odpowiedź na pytanie o rozmowę) nie anuluje przypomnień, nie archiwizuje i nie zmienia etapu (zostaje
   „Zapytano o rozmowę", `lib/stage.ts`); w statystykach to osobny krok `notNow` pod „Zapytano o rozmowę". Bez zmian schematu: rozpoznajemy je po AUTO + REMINDER.
+- „Oglądał po zaproszeniu, bez przyjęcia” (`lib/viewed-after-invite.ts`, jedna reguła dla filtra, automatu i skryptu): niezarchiwizowany, etap „Zaproszony” bez
+  `INVITE_RECEIVED`, `INVITE_SENT` ze znaną datą po ostatnim wycofaniu i WSZYSTKIE oglądania ze znaną datą późniejszą niż dzień zaproszenia. Kto oglądał profil
+  przed zaproszeniem (też w jego dniu), tego nie ruszamy (reakcja przychodzi czasem po miesiącach). Filtr listy `stale=1` + `staleMonths` (1–36, domyślnie 1, od
+  pierwszego oglądania). Przypomnienie `kind = INVITE_STALE` (`syncStaleInviteTx`, `lib/reminders.ts`): miesiąc po pierwszym oglądaniu, najwyżej jedno na kontakt
+  (także po zamknięciu), nigdy z terminem przed dziś, powstaje tylko po nowym oglądaniu; anulowane, gdy kontakt przestaje spełniać regułę, i zawsze przy
+  archiwizacji. Kto zapisuje oglądania przez `createMany` (importy, poczekalnia), musi wołać `syncStaleInvites`. Nic nie archiwizuje się samo; zaproszeń na
+  LinkedIn użytkownik nie wycofuje. Uzupełnienie dla istniejących: `scripts/backfill-stale-invites.ts` (na sucho / `--apply`).
 - Dziennik aktywności (`/log`, tabela `ActivityLog`): każda zmiana danych, przebieg synchronizacji, powiadomienie i logowanie zostawia wpis
   przez `logActivity` (`lib/activity-log.ts`), wołany z warstwy domenowej, a nie z UI (żeby zmiany z synchronizacji też się logowały).
   Nowe mutacje dopisuj tak samo. Nigdy nie loguj haseł, kluczy, treści wiadomości ani e-maili/telefonów. Retencja 180 dni (automatycznie, raz na dobę).
