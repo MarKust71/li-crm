@@ -1,5 +1,6 @@
 import { logActivity } from "./activity-log";
 import { dropCandidates, upsertCandidates } from "./candidates";
+import { syncStaleInvites } from "./reminders";
 import { cleanOccupation } from "./contacts";
 import { contactChangeText, nameMatchesProfile, parseViewedAgo, profileReportText, pymkReportText, resolveScrapedAt, reportText, type ContactChange, type IngestReport, type ProfileInput, type ProfileReport, type OtwReading, type PymkInput, type PymkReport, type ViewerInput } from "./ingest-core";
 import { normalizeProfileUrl } from "./profile-url";
@@ -61,7 +62,7 @@ async function logPeople(origin: string, changes: ContactChanges, queued: { name
  * które po dodaniu kontaktu stają się zdarzeniami VIEWED_MY_PROFILE; odrzucona osoba nie wraca. Imię niezgodne z adresem profilu (błąd rozszerzenia) pomijamy.
  * Zapisy są zbiorcze (kilka zapytań niezależnie od liczby osób): lista ma do 200 pozycji, a baza jest zdalna. Ponowienie tego samego żądania jest bezpieczne
  * (powtórne wyświetlenia są rozpoznawane, adresy unikalne). Zdarzenie VIEWED_MY_PROFILE nie zmienia etapu i nie uruchamia automatyzacji,
- * więc nie przechodzi przez addEventTx. W dzienniku jedno podsumowanie.
+ * więc nie przechodzi przez addEventTx; przypomnienie o archiwizacji (oglądał po zaproszeniu) załatwia syncStaleInvites. W dzienniku jedno podsumowanie.
  */
 export async function ingestViewers(items: ViewerInput[], invalidCount: number, scrapedAtRaw: unknown, now = new Date()): Promise<{ report: IngestReport; message: string }> {
   const scrapedAt = resolveScrapedAt(scrapedAtRaw, now);
@@ -150,6 +151,8 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
       if (add.length) await prisma.contactEvent.createMany({ data: add });
       for (const v of viewed) noteChange(changes, v.contact, { viewedAt: v.at });
       report.viewsAdded = add.length;
+      // wszyscy znani, nie tylko z nowym wyświetleniem: ponowione żądanie ma dokończyć przerwany import
+      await syncStaleInvites(ids);
     }
 
     // wyświetlenia osób z poczekalni: te same okna powtórek

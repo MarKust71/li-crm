@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import {
   ADDED_RANGES,
   PAGE_SIZE,
+  STALE_MONTHS_MAX,
   listContacts,
   filtersQuery,
   listTagNames,
@@ -108,7 +109,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
   const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(page * PAGE_SIZE, total);
   const hasFilters = Boolean(
-    filters.q || filters.location || filters.occupation || filters.stage || filters.source || filters.added || filters.tag || filters.otw || filters.viewed || filters.dup || filters.thread || filters.archived !== "active",
+    filters.q || filters.location || filters.occupation || filters.stage || filters.source || filters.added || filters.tag || filters.otw || filters.viewed || filters.dup || filters.stale || filters.thread || filters.archived !== "active",
   );
 
   const multiOpen = done.archived > 0 || done.restored > 0 || done.skipped > 0 || Boolean(sp.brak || sp.powod);
@@ -124,6 +125,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
   if (filters.otw) active.push("Open to work");
   if (filters.viewed) active.push("Viewed");
   if (filters.dup) active.push("Powtórzone imię i nazwisko");
+  if (filters.stale) active.push(`Bez przyjęcia: ≥ ${filters.staleMonths} mies.`);
   if (filters.thread) active.push(filters.thread === "with" ? "Z wątkiem" : "Bez wątku");
   if (filters.archived === "only") active.push("Tylko zarchiwizowane");
   if (filters.archived === "all") active.push("Z zarchiwizowanymi");
@@ -166,7 +168,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
         </summary>
         {/* key z aktualnymi filtrami: po "Wyczyść" lub zmianie adresu pola formularza są tworzone od nowa (defaultValue nie nadpisuje wpisanego już tekstu) */}
         <form
-          key={JSON.stringify([filters.q, filters.location, filters.occupation, filters.stage, filters.source, filters.added, filters.tag, filters.otw, filters.viewed, filters.dup, filters.thread, filters.archived])}
+          key={JSON.stringify([filters.q, filters.location, filters.occupation, filters.stage, filters.source, filters.added, filters.tag, filters.otw, filters.viewed, filters.dup, filters.stale, filters.staleMonths, filters.thread, filters.archived])}
           className="flex max-h-[45dvh] flex-wrap items-end gap-3 overflow-y-auto border-t p-3"
           method="get"
           action="/contacts"
@@ -281,11 +283,30 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
               </ul>
             </InfoTip>
           </div>
+          <div className="flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+            <Label className="gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" name="stale" value="1" defaultChecked={filters.stale} className="size-4 accent-primary" />
+              Oglądał po zaproszeniu, bez przyjęcia
+            </Label>
+            <label className="flex items-center gap-1.5">
+              od co najmniej
+              <Input type="number" name="staleMonths" min={1} max={STALE_MONTHS_MAX} step={1} defaultValue={filters.staleMonths} className="w-16" />
+              mies.
+            </label>
+            <InfoTip label="Co pokazuje ten filtr">
+              <p className="mb-1">Zaproszone osoby, które oglądały Twój profil i nie przyjęły zaproszenia. Czas liczymy od pierwszego oglądania.</p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                <li>wszystkie oglądania muszą być późniejsze niż dzień zaproszenia i mieć znaną datę</li>
+                <li>kto oglądał profil przed zaproszeniem, nie jest pokazywany</li>
+                <li>przed archiwizacją warto zaimportować z LinkedIn świeże przyjęcia</li>
+              </ul>
+            </InfoTip>
+          </div>
           <div className="flex items-center gap-2">
             <Button type="submit">Filtruj</Button>
             {hasFilters && (
               <Button asChild variant="ghost">
-                <Link href={pageHref({ ...filters, q: "", location: "", occupation: "", stage: "", source: "", added: "", tag: "", otw: false, viewed: false, dup: false, thread: "", archived: "active" }, 1)}>Wyczyść</Link>
+                <Link href={pageHref({ ...filters, q: "", location: "", occupation: "", stage: "", source: "", added: "", tag: "", otw: false, viewed: false, dup: false, stale: false, thread: "", archived: "active" }, 1)}>Wyczyść</Link>
               </Button>
             )}
           </div>
@@ -307,7 +328,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
             <SelectAll />
             {filters.archived !== "only" && (
               <>
-                <NativeSelect name="reason" defaultValue="NO_CONVERSATION" aria-label="Powód archiwizacji" className="w-auto">
+                <NativeSelect key={String(filters.stale)} name="reason" defaultValue={filters.stale ? "INVITE_REJECTED" : "NO_CONVERSATION"} aria-label="Powód archiwizacji" className="w-auto">
                   {ARCHIVE_REASONS.map((r) => (
                     <NativeSelectOption key={r.value} value={r.value}>
                       {r.label}

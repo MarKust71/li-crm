@@ -253,6 +253,7 @@ model TimeEntry {
 enum ReminderKind {
   REMINDER  // ogólne przypomnienie o kontakcie (treść w note)
   RECONNECT // ponowne zaproszenie: LinkedIn nie pozwala wcześniej niż 3 tygodnie po wycofaniu
+  INVITE_STALE // oglądał profil po zaproszeniu i go nie przyjął: sugestia archiwizacji (lib/viewed-after-invite.ts)
 }
 
 enum ReminderStatus {

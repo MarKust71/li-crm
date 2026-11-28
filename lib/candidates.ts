@@ -2,6 +2,7 @@ import type { CandidateStatus, Prisma, Source } from "@prisma/client";
 import { logActivity } from "./activity-log";
 import { cleanOccupation } from "./contacts";
 import { prisma } from "./prisma";
+import { syncStaleInvites } from "./reminders";
 
 // Poczekalnia (tabela Candidate): osoby z masowych importów („People you may know”), które jeszcze nie są kontaktami.
 // Użytkownik wybiera, kogo dodać (powstaje Contact „Zebrany”), a kogo odrzucić (wiersz zostaje jako REJECTED, żeby import jej nie przywracał).
@@ -126,6 +127,7 @@ export async function dropCandidates(profileUrls: string[]): Promise<void> {
     const contacts = new Map((await prisma.contact.findMany({ where: { profileUrl: { in: withViews.map((c) => c.profileUrl) } }, select: { id: true, profileUrl: true } })).map((c) => [c.profileUrl, c.id]));
     const data = withViews.flatMap((c) => (contacts.has(c.profileUrl) ? c.views.map((v) => ({ contactId: contacts.get(c.profileUrl)!, type: "VIEWED_MY_PROFILE" as const, occurredAt: v.viewedAt })) : []));
     if (data.length) await prisma.contactEvent.createMany({ data });
+    await syncStaleInvites([...contacts.values()]);
   }
   await prisma.candidate.deleteMany({ where: { profileUrl: { in: profileUrls } } });
 }

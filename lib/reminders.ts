@@ -4,6 +4,7 @@ import { contactName, logActivity } from "./activity-log";
 import { prisma } from "./prisma";
 import { addDays, parseDateInput, todayWarsaw, warsawDateOf } from "./dates";
 import { followUpHalfYearMessage, followUpMonthMessage, followUpWeekMessage } from "./invite-message";
+import { STALE_INVITE_NOTE, staleInviteFirstView, staleReminderDate } from "./viewed-after-invite";
 
 export const OVERDUE_PAGE_SIZE = 50;
 /** LinkedIn nie pozwala ponownie zaprosić osoby wcześniej niż 3 tygodnie po wycofaniu zaproszenia. */
@@ -178,9 +179,59 @@ export async function cancelFollowUps(tx: Tx, contactId: string) {
 }
 
 /**
+ * Przypomnienie „rozważ archiwizację” (INVITE_STALE): otwarte anulujemy, gdy kontakt przestał spełniać regułę; z `create` (nowe oglądanie)
+ * zakładamy je, najwyżej raz na kontakt (liczy się też zamknięte i anulowane) i tylko z terminem od dziś: zaległe pokazuje filtr listy.
+ */
+export async function syncStaleInviteTx(tx: Tx, contactId: string, opts: { create: boolean }): Promise<"created" | "canceled" | null> {
+  const where = { contactId, kind: "INVITE_STALE" } as const;
+  const existing = await tx.reminder.findMany({ where, select: { status: true } });
+  const hasOpen = existing.some((r) => r.status === "OPEN");
+  if (!hasOpen && (!opts.create || existing.length > 0)) return null;
+  const contact = await tx.contact.findUnique({
+    where: { id: contactId },
+    select: { archived: true, events: { select: { type: true, occurredAt: true, createdAt: true, dateUnknown: true } } },
+  });
+  if (!contact) return null;
+  const firstView = contact.archived ? null : staleInviteFirstView(contact.events);
+  if (hasOpen) {
+    if (firstView) return null;
+    await tx.reminder.updateMany({ where: { ...where, status: "OPEN" }, data: { status: "CANCELED", syncState: "PENDING", syncAttempts: 0, syncError: null } });
+    await logActivity({ source: "SYSTEM", action: "reminder.auto_canceled", contactId, summary: `Anulowano przypomnienie o archiwizacji: ${await contactName(contactId, tx)}` }, tx);
+    return "canceled";
+  }
+  if (!firstView) return null;
+  const date = staleReminderDate(firstView);
+  const dueAt = parseDateInput(date);
+  if (!dueAt || date < todayWarsaw()) return null;
+  await tx.reminder.create({ data: { contactId, kind: "INVITE_STALE", dueAt, allDay: true, note: STALE_INVITE_NOTE, source: "AUTO", syncState: "PENDING", syncAttempts: 0, syncError: null } });
+  await logActivity({ source: "SYSTEM", action: "reminder.auto_created", contactId, summary: `Automatyczne przypomnienie o archiwizacji (oglądał po zaproszeniu, ${date}): ${await contactName(contactId, tx)}` }, tx);
+  return "created";
+}
+
+/**
+ * Dla importów, które zapisują oglądania zbiorczo z pominięciem addEventTx. Jednym zapytaniem zawęża listę (do 200 osób, zdalna baza),
+ * a transakcję otwiera tylko dla kandydatów. Można bezpiecznie powtarzać.
+ */
+export async function syncStaleInvites(contactIds: string[]): Promise<void> {
+  if (!contactIds.length) return;
+  const rows = await prisma.contact.findMany({
+    where: {
+      id: { in: contactIds },
+      OR: [
+        { archived: false, stage: "INVITED", events: { some: { type: "INVITE_SENT" } }, reminders: { none: { kind: "INVITE_STALE" } } },
+        { reminders: { some: { kind: "INVITE_STALE", status: "OPEN" } } },
+      ],
+    },
+    select: { id: true },
+  });
+  for (const { id } of rows) await prisma.$transaction((tx) => syncStaleInviteTx(tx, id, { create: true }));
+}
+
+/**
  * Wywoływane z addContactEvent (w tej samej transakcji):
  *  - wycofanie zaproszenia → przypomnienie RECONNECT za 3 tygodnie (o ile kontakt nie ma już otwartego),
- *  - ponowne zaproszenie (INVITE_SENT) → zamyka otwarty RECONNECT jako odbyty.
+ *  - ponowne zaproszenie (INVITE_SENT) → zamyka otwarty RECONNECT jako odbyty,
+ *  - każde zdarzenie → sprawdza przypomnienie o archiwizacji (nowe powstaje tylko po oglądaniu profilu).
  */
 export async function applyEventAutomations(tx: Tx, contactId: string, type: string, occurredAt: Date, opts: { skipFollowUps?: boolean } = {}) {
   if (type === "INVITE_WITHDRAWN") {
@@ -204,4 +255,5 @@ export async function applyEventAutomations(tx: Tx, contactId: string, type: str
       data: { status: "DONE", doneAt: new Date(), syncState: "PENDING", syncAttempts: 0, syncError: null },
     });
   }
+  await syncStaleInviteTx(tx, contactId, { create: type === "VIEWED_MY_PROFILE" });
 }

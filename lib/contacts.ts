@@ -4,6 +4,7 @@ import { prisma } from "./prisma";
 import { compareNames, parseSearch } from "./contacts-search";
 import { addDays, parseDateInput, todayWarsaw } from "./dates";
 import { duplicateNameIds } from "./duplicate-names";
+import { isStaleFor, staleInviteFirstView } from "./viewed-after-invite";
 import { SOURCE_LABEL, STAGES } from "./labels";
 
 export const PAGE_SIZE = 50;
@@ -42,6 +43,10 @@ export type ContactFilters = {
   viewed: boolean;
   /** Tylko osoby o powtarzającym się imieniu i nazwisku (możliwe duplikaty po zmianie adresu profilu, lib/duplicate-names.ts). */
   dup: boolean;
+  /** Oglądał profil po zaproszeniu i go nie przyjął (lib/viewed-after-invite.ts). */
+  stale: boolean;
+  /** Dla `stale`: od pierwszego oglądania minęło co najmniej tyle miesięcy. */
+  staleMonths: number;
   /** Wątek LinkedIn: tylko kontakty z zapisanym wątkiem / tylko bez niego. */
   thread: "" | "with" | "without";
   archived: ArchivedFilter;
@@ -54,6 +59,14 @@ export type ContactFilters = {
 type RawParams = { [key: string]: string | string[] | undefined };
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+export const STALE_MONTHS_DEFAULT = 1;
+export const STALE_MONTHS_MAX = 36;
+
+function parseStaleMonths(v: string): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= STALE_MONTHS_MAX ? n : STALE_MONTHS_DEFAULT;
+}
 
 /** Parsuje i waliduje parametry z URL (nic z zewnątrz nie trafia do zapytania bez sprawdzenia). */
 export function parseFilters(params: RawParams): ContactFilters {
@@ -75,6 +88,8 @@ export function parseFilters(params: RawParams): ContactFilters {
     otw: first(params.otw) === "1",
     viewed: first(params.viewed) === "1",
     dup: first(params.dup) === "1",
+    stale: first(params.stale) === "1",
+    staleMonths: parseStaleMonths(first(params.staleMonths)),
     thread: first(params.thread) === "with" ? "with" : first(params.thread) === "without" ? "without" : "",
     archived: archived === "only" || archived === "all" ? archived : "active",
     sort: validSort ? (sort as SortKey) : "",
@@ -89,8 +104,24 @@ async function duplicatesFor(f: ContactFilters): Promise<Map<string, string> | n
   return duplicateNameIds(await prisma.contact.findMany({ select: { id: true, name: true, archived: true } }));
 }
 
-function buildWhere(f: ContactFilters, dups: Map<string, string> | null): Prisma.ContactWhereInput {
+/** Id kontaktów dla filtra `stale`. Reguła porównuje daty zdarzeń ze sobą, więc liczymy ją w pamięci; null, gdy filtr jest wyłączony. */
+async function staleFor(f: ContactFilters): Promise<string[] | null> {
+  if (!f.stale) return null;
+  const rows = await prisma.contact.findMany({
+    // wstępne zawężenie w bazie; archiwizację rozstrzyga osobny filtr listy
+    where: { stage: "INVITED", AND: [{ events: { some: { type: "INVITE_SENT" } } }, { events: { some: { type: "VIEWED_MY_PROFILE" } } }] },
+    select: { id: true, events: { select: { type: true, occurredAt: true, createdAt: true, dateUnknown: true } } },
+  });
+  const today = todayWarsaw();
+  return rows.flatMap((r) => {
+    const view = staleInviteFirstView(r.events);
+    return view && isStaleFor(view, f.staleMonths, today) ? [r.id] : [];
+  });
+}
+
+function buildWhere(f: ContactFilters, dups: Map<string, string> | null, stale: string[] | null): Prisma.ContactWhereInput {
   const and: Prisma.ContactWhereInput[] = [];
+  if (stale) and.push({ id: { in: stale } });
   // trzy pola tekstowe o tej samej składni (lib/contacts-search.ts), połączone ORAZ: kolejne pola zawężają wynik
   for (const [text, fields] of [
     [f.q, ["name", "profileUrl"]],
@@ -181,8 +212,8 @@ async function lastActivityFor(ids?: string[]) {
 
 export async function listContacts(f: ContactFilters) {
   await connection(); // filtr „Dodano” czyta bieżący czas (buildWhere): ma się wykonać przy żądaniu, nie przy prerenderze
-  const dups = await duplicatesFor(f);
-  const where = buildWhere(f, dups);
+  const [dups, stale] = await Promise.all([duplicatesFor(f), staleFor(f)]);
+  const where = buildWhere(f, dups, stale);
   if (dups && !f.sort) return pageOf(await idsByDuplicateName(dups, where), f);
   if (f.sort === "activity") return listByActivity(f, where);
   if (f.sort === "occupation") return listByOccupation(f, where);
@@ -305,8 +336,8 @@ async function idsByDuplicateName(dups: Map<string, string>, where: Prisma.Conta
 /** Wszystkie id pasujące do filtrów w kolejności listy (do nawigacji "poprzedni / następny" na karcie kontaktu). */
 async function allIds(f: ContactFilters): Promise<string[]> {
   await connection(); // jak w listContacts: buildWhere czyta bieżący czas
-  const dups = await duplicatesFor(f);
-  const where = buildWhere(f, dups);
+  const [dups, stale] = await Promise.all([duplicatesFor(f), staleFor(f)]);
+  const where = buildWhere(f, dups, stale);
   if (dups && !f.sort) return idsByDuplicateName(dups, where);
   if (f.sort === "activity") return (await idsByActivity(f, where)).ids;
   if (f.sort === "occupation") return idsByOccupation(f, where);
@@ -335,6 +366,10 @@ export function filtersQuery(f: ContactFilters, page: number): string {
   if (f.otw) p.set("otw", "1");
   if (f.viewed) p.set("viewed", "1");
   if (f.dup) p.set("dup", "1");
+  if (f.stale) {
+    p.set("stale", "1");
+    if (f.staleMonths !== STALE_MONTHS_DEFAULT) p.set("staleMonths", String(f.staleMonths));
+  }
   if (f.thread) p.set("thread", f.thread);
   if (f.archived !== "active") p.set("archived", f.archived);
   if (f.sort) {

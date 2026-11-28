@@ -77,7 +77,7 @@ export function ReminderItem({ r, today, back, showContact = true }: ItemProps) 
           </Link>
         )}
         <Badge variant={r.kind === "RECONNECT" ? "default" : "secondary"}>
-          {r.kind === "RECONNECT" ? "Re-connect" : "Przypomnienie"}
+          {r.kind === "RECONNECT" ? "Re-connect" : r.kind === "INVITE_STALE" ? "Archiwizacja?" : "Przypomnienie"}
         </Badge>
         <span className="text-sm text-muted-foreground">
           {dateFmt.format(r.dueAt)}
