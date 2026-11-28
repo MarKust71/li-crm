@@ -4,6 +4,8 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { acceptDelaySuffix } from "../lib/accept-delay";
+import { EVENT_LABEL } from "../lib/labels";
 
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -93,4 +95,25 @@ export function parseSentAt(s: string): Date | null {
   if (m[6].toUpperCase() === "PM") h += 12;
   const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
   return new Date(Date.UTC(y, Number(m[1]) - 1, Number(m[2]), h, Number(m[5])));
+}
+
+export type ImportedEvent = { type: "INVITE_SENT" | "INVITE_RECEIVED" | "ACCEPTED"; occurredAt: Date; dateUnknown: boolean };
+
+const shownDay = (d: Date) => d.toLocaleDateString("pl-PL", { timeZone: "Europe/Warsaw", day: "2-digit", month: "2-digit", year: "numeric" });
+
+/**
+ * Treść wpisu dziennika o jednej osobie z importu: kto, czy nowy kontakt, jakie zdarzenia i które pola.
+ * Bez treści zaproszenia i bez wartości pól (e-mail). `earlier` = zdarzenia, które kontakt miał przed importem (do „po X dniach”).
+ */
+export function importedPersonText(
+  sourceName: string,
+  person: { name: string; isNew: boolean; added: ImportedEvent[]; filled: string[]; earlier?: ImportedEvent[] },
+): string {
+  const all = [...(person.earlier ?? []), ...person.added];
+  const events = person.added.map((e) => {
+    const delay = acceptDelaySuffix(e, all);
+    return `${EVENT_LABEL[e.type]}${delay ? ` ${delay}` : ""} ${e.dateUnknown ? "(data nieznana)" : shownDay(e.occurredAt)}`;
+  });
+  const parts = [...(person.isNew ? ["nowy kontakt"] : []), ...events, ...(person.filled.length ? [`uzupełniono: ${person.filled.join(", ")}`] : [])];
+  return `Import z LinkedIn (${sourceName}): ${person.name}, ${parts.join("; ")}`;
 }
