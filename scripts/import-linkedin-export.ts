@@ -21,8 +21,8 @@
  *  5. Puste pola istniejących kontaktów (e-mail, stanowisko) uzupełnia z Connections.csv. Niczego nie nadpisuje.
  *  6. `--relabel` (osobny tryb): kontaktom założonym tym importem 2026-11-24 (`source = IMPORT`, adres w eksporcie, `createdAt` od 2026-11-24)
  *     ustawia `source = LINKEDIN_EXPORT` (jednorazowo, po migracji dodającej wartość enuma; na sucho domyślnie, `--apply` wykonuje).
- * Nie zmienia istniejących dat ani treści, nie archiwizuje, nie usuwa. Zdarzenia przez `addEventTx` (etap, automatyzacje), jeden wspólny wpis
- * w dzienniku (`import.linkedin_export`). Uwaga: nowe `INVITE_SENT` zamyka otwarte przypomnienia RECONNECT kontaktu (automatyzacja aplikacji).
+ * Nie zmienia istniejących dat ani treści, nie archiwizuje, nie usuwa. Zdarzenia przez `addEventTx` (etap, automatyzacje). W dzienniku wpis o każdej
+ * zmienionej osobie (`import.linkedin_contact`, z linkiem do kontaktu, bez treści zaproszenia i bez wartości pól) i podsumowanie (`import.linkedin_export`). Uwaga: nowe `INVITE_SENT` zamyka otwarte przypomnienia RECONNECT kontaktu (automatyzacja aplikacji).
  */
 import { join } from "node:path";
 import { addEventTx } from "../lib/contact-events";
@@ -30,7 +30,7 @@ import { logActivity } from "../lib/activity-log";
 import { warsawToUtc } from "../lib/dates";
 import { prisma } from "../lib/prisma";
 import { normalizeProfileUrl } from "../lib/profile-url";
-import { dayWarsaw, loadCsv, loadSnapshot, parseConnectedOn, parseSentAt } from "./linkedin-export-core";
+import { dayWarsaw, importedPersonText, loadCsv, loadSnapshot, parseConnectedOn, parseSentAt, type ImportedEvent } from "./linkedin-export-core";
 
 const apply = process.argv.includes("--apply");
 const fromApi = process.argv.includes("--api");
@@ -126,7 +126,7 @@ async function main() {
   console.log(`Źródło: ${sourceName}, ${people.size} osób (pominięte wiersze bez adresu/nazwy/daty: ${skipped}${own ? "" : ", UWAGA: nie ustalono własnego adresu"})`);
 
   const contacts = await prisma.contact.findMany({
-    select: { id: true, profileUrl: true, direction: true, email: true, occupation: true, archived: true, events: { where: { type: { in: ["INVITE_SENT", "INVITE_RECEIVED", "ACCEPTED"] } }, select: { type: true } } },
+    select: { id: true, name: true, profileUrl: true, direction: true, email: true, occupation: true, archived: true, events: { where: { type: { in: ["INVITE_SENT", "INVITE_RECEIVED", "ACCEPTED"] } }, select: { type: true, occurredAt: true, dateUnknown: true } } },
   });
   const byUrl = new Map(contacts.map((c) => [c.profileUrl, c]));
   const openReconnect = new Set((await prisma.reminder.findMany({ where: { kind: "RECONNECT", status: "OPEN" }, select: { contactId: true } })).map((r) => r.contactId));
@@ -184,16 +184,29 @@ async function main() {
           await tx.contact.update({ where: { id }, data: { ...(x.fillEmail ? { email: x.fillEmail } : {}), ...(x.fillOccupation ? { occupation: x.fillOccupation } : {}) } });
           filled++;
         }
+        const added: ImportedEvent[] = [];
         if (x.invite) {
           const r = await addEventTx(tx, id, { type: x.invite.type, occurredAt: x.invite.at, message: x.invite.message, dateUnknown: x.invite.dateUnknown }, { skipLog: true });
           if (!r.ok) throw new Error("zaproszenie: " + r.error);
+          added.push({ type: x.invite.type, occurredAt: x.invite.at, dateUnknown: x.invite.dateUnknown });
           doneEvents++;
         }
         if (x.accepted) {
           const r = await addEventTx(tx, id, { type: "ACCEPTED", occurredAt: x.accepted }, { skipLog: true });
           if (!r.ok) throw new Error("przyjęcie: " + r.error);
+          added.push({ type: "ACCEPTED", occurredAt: x.accepted, dateUnknown: false });
           doneEvents++;
         }
+        // wpis o osobie w tej samej transakcji: powstaje tylko wtedy, gdy zmiana faktycznie się zapisała
+        const known = x.contactId ? byUrl.get(x.person.url) : undefined;
+        const text = importedPersonText(fromApi ? "API" : "eksport CSV", {
+          name: known?.name ?? x.person.name,
+          isNew: !x.contactId,
+          added,
+          filled: [...(x.fillEmail ? ["e-mail"] : []), ...(x.fillOccupation ? ["stanowisko"] : [])],
+          earlier: known?.events as ImportedEvent[] | undefined,
+        });
+        await logActivity({ source: "SYNC", action: "import.linkedin_contact", contactId: id, summary: text }, tx);
       });
     } catch (e) {
       failed++;
