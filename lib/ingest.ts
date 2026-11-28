@@ -127,6 +127,10 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
     report.openToWorkSet = otw.set;
     report.openToWorkCleared = otw.cleared;
 
+    // osoba, która stała się kontaktem inną drogą, nie powinna wisieć w poczekalni. Jej wyświetlenia przechodzą na kontakt PRZED
+    // dopisaniem tych z importu, żeby to samo wyświetlenie rozpoznała kontrola powtórek poniżej (z tolerancją danej pozycji).
+    await dropCandidates([...known.keys()]);
+
     // wyświetlenia kontaktów: powtórka = istniejące zdarzenie w oknie zaokrąglenia LinkedIn
     const targets = people.filter((p) => known.has(p.profileUrl));
     report.archivedViewers = targets.filter((p) => known.get(p.profileUrl)!.archived).length;
@@ -174,8 +178,6 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
       if (add.length) await prisma.candidateView.createMany({ data: add });
       report.queuedViews = add.length;
     }
-    // osoba, która stała się kontaktem inną drogą, nie powinna wisieć w poczekalni (jej wyświetlenia przechodzą na kontakt)
-    await dropCandidates([...known.keys()]);
   } catch (e) {
     // to, co zdążyło się zapisać, ma zostać w dzienniku: ponowienie żądania uzna to już za niezmienione
     await logPeople(origin, changes, report.queued);

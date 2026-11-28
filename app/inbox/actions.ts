@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAccess } from "@/lib/access";
-import { acceptCandidates, rejectCandidates, restoreCandidates } from "@/lib/candidates";
+import { acceptCandidates, mergeCandidateIntoContact, rejectCandidates, restoreCandidates } from "@/lib/candidates";
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -23,7 +23,7 @@ function backPath(formData: FormData): string {
 function back(path: string, params: Record<string, string | number>): never {
   const [base, qs = ""] = path.split("?");
   const p = new URLSearchParams(qs);
-  for (const k of ["dodano", "juz", "odrzucono", "przywrocono", "brak"]) p.delete(k);
+  for (const k of ["dodano", "juz", "odrzucono", "przywrocono", "brak", "polaczono", "nieudane"]) p.delete(k);
   for (const [k, v] of Object.entries(params)) p.set(k, String(v));
   revalidatePath("/", "layout"); // licznik w menu
   redirect(`${base}?${p.toString()}`);
@@ -49,4 +49,14 @@ export async function restoreCandidatesAction(formData: FormData) {
   const ids = pickedIds(formData);
   if (!ids.length) back(backPath(formData), { brak: 1 });
   back(backPath(formData), { przywrocono: await restoreCandidates(ids) });
+}
+
+/** „To ta sama osoba”: kontakt przejmuje adres profilu i dane wpisu z poczekalni. */
+export async function mergeCandidateAction(formData: FormData) {
+  await requireAccess();
+  const candidateId = formData.get("candidateId");
+  const contactId = formData.get("contactId");
+  if (typeof candidateId !== "string" || typeof contactId !== "string" || !ID_RE.test(candidateId) || !ID_RE.test(contactId)) back(backPath(formData), { nieudane: "gone" });
+  const result = await mergeCandidateIntoContact(candidateId, contactId);
+  back(backPath(formData), result === "merged" ? { polaczono: contactId } : { nieudane: result });
 }

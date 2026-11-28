@@ -13,8 +13,9 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { filtersQuery, parseFilters } from "@/lib/contacts";
 import { SOURCE_LABEL } from "@/lib/labels";
-import { CANDIDATE_PAGE_SIZE, CANDIDATE_SOURCES, candidateCounts, listCandidates, parseCandidateFilters, type CandidateFilters } from "@/lib/candidates";
+import { CANDIDATE_PAGE_SIZE, CANDIDATE_SOURCES, candidateCounts, candidateMatches, listCandidates, parseCandidateFilters, type CandidateFilters } from "@/lib/candidates";
 import { acceptCandidatesAction, rejectCandidatesAction, restoreCandidatesAction } from "./actions";
+import { SamePersonList } from "./same-person";
 
 export const metadata: Metadata = { title: "Poczekalnia · li-crm" };
 
@@ -56,7 +57,9 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
   await connection();
   const sp = await searchParams;
   const filters = parseCandidateFilters(sp);
-  const [{ rows, total, pages, page }, counts] = await Promise.all([listCandidates(filters), candidateCounts()]);
+  const [{ rows, total, pages, page }, counts, matches] = await Promise.all([listCandidates(filters), candidateCounts(), candidateMatches(filters)]);
+  const matched = new Set(matches.map((m) => m.candidate.id));
+  const mergedId = typeof sp.polaczono === "string" ? sp.polaczono : null;
   const rejectedView = filters.status === "REJECTED";
   const hasFilters = !!(filters.q || filters.otw || filters.source);
   const added = num(sp.dodano);
@@ -81,6 +84,23 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
       )}
       {rejected !== null && <Alert><AlertDescription>Odrzucono osób: {rejected}. Nie wrócą przy kolejnych importach (widok „Odrzucone” pozwala je przywrócić).</AlertDescription></Alert>}
       {restored !== null && <Alert><AlertDescription>Przywrócono do poczekalni: {restored}.</AlertDescription></Alert>}
+      {mergedId && (
+        <Alert>
+          <AlertDescription>
+            Połączono: kontakt ma nowy adres profilu.{" "}
+            <Link href={`/contacts/${encodeURIComponent(mergedId)}`} className="underline">
+              Przejdź do kontaktu
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
+      {sp.nieudane && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {sp.nieudane === "taken" ? "Ten adres profilu ma już inny kontakt. Nic nie zmieniono." : "Nie można połączyć: wpis lub kontakt zmienił się w międzyczasie. Nic nie zmieniono."}
+          </AlertDescription>
+        </Alert>
+      )}
       {sp.brak && <Alert variant="destructive"><AlertDescription>Nic nie zaznaczono.</AlertDescription></Alert>}
 
       <p className="text-sm text-muted-foreground">
@@ -133,6 +153,8 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
         {hasFilters ? " (po filtrach)" : ""}. Na stronie najwyżej {CANDIDATE_PAGE_SIZE}; osoby z „Open to work” są na początku.
       </p>
 
+      <SamePersonList matches={matches} back={href(filters, page)} />
+
       {rows.length === 0 ? (
         <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
           {rejectedView ? "Brak odrzuconych osób." : "Poczekalnia jest pusta."}
@@ -171,6 +193,7 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
                       </a>
                       {c.openToWork && <Badge variant="secondary">Open to work</Badge>}
                       <Badge variant="outline">{SOURCE_LABEL[c.source]}</Badge>
+                      {matched.has(c.id) && <Badge variant="destructive">Takie nazwisko jest w kontaktach</Badge>}
                       {c._count.views > 0 && <Badge variant="outline">Oglądał profil: {c._count.views}×</Badge>}
                     </span>
                     <span className="block break-words text-muted-foreground">{c.occupation ?? "—"}</span>
