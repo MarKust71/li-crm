@@ -78,6 +78,10 @@ Schemat bazy: `prisma/schema.prisma`.
   wymaga potwierdzenia (`markViewedAction`, praktycznie nieodwracalne). Oglądanie bez znanej daty = data 2000-01-01 (`VIEWED_UNKNOWN_DATE`,
   `lib/viewed.ts`) z `dateUnknown = true`; wsteczne uzupełnienie z arkuszy: `scripts/backfill-viewed.ts` (wykonane na prod 2026-11-18).
   Lista kontaktów ma filtr `viewed=1` (pole wyboru „Viewed”, `parseFilters`/`buildWhere`/`filtersQuery`; kryterium: zdarzenie `VIEWED_MY_PROFILE`; spec 13.5).
+- Możliwe duplikaty (`lib/duplicate-names.ts`): kontaktów nie rozróżnia nic poza `profileUrl`, więc po zmianie adresu w LinkedIn powstaje drugi. Filtr listy `dup=1`
+  („Powtórzone imię i nazwisko”) i ostrzeżenie w imporcie z LinkedIn porównują imię i nazwisko tym samym `nameKey` (bez wielkości liter, spacji, znaków diakrytycznych,
+  emoji i dopisku po przecinku lub `|`; min. dwa wyrazy). Filtr pokazuje grupy z co najmniej dwoma niezarchiwizowanymi (liczone z całej bazy, w pamięci);
+  bez wybranej kolumny sortuje po kluczu, żeby grupa stała razem. Nic nie łączymy automatycznie; nie ma oznaczenia „to różne osoby”. Spec 13.7.
 - Szczegóły funkcji są w `.claude/rules/` (kalendarz, statystyki i dashboard, powiadomienia i raport, dane z rozszerzenia, szkic BOM, LinkedIn)
   i ładują się przy pasujących plikach. Przed planowaniem zmian w którejś z nich przeczytaj odpowiedni plik.
 - Kontaktów nie usuwamy: błędny kontakt się archiwizuje.
