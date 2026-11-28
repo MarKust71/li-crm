@@ -92,7 +92,9 @@ Schemat bazy: `prisma/schema.prisma`.
 - Zmieniony adres profilu (`lib/candidate-absorb.ts`, `candidateMatches` / `mergeCandidateIntoContact` w `lib/candidates.ts`): poczekalnia pokazuje w ramce nad listą
   osoby, których `nameKey` ma już kontakt (też zarchiwizowany), z przyciskiem „To ta sama osoba” (potwierdzenie ze starym i nowym adresem): kontakt dostaje nowy adres,
   puste „Zajęcie” i włączone „Open to work” z wpisu, wyświetlenia bez powtórek (okno 36 h), a wpis znika; etap i archiwizacja bez zmian. Nic nie łączy się samo.
-  To samo przejęcie wpisu robi zapis „Edytuj dane”, gdy w poczekalni jest wpis pod adresem kontaktu. Dane z poczekalni na kontakt przenosi się tylko przez ten moduł
+  To samo przejęcie wpisu robi zapis „Edytuj dane”, gdy w poczekalni jest wpis pod adresem kontaktu: decyduje sam adres, od razu przy zapisie (nie przy
+  otwarciu poczekalni), bez potwierdzenia, porównania nazw i cofania. Tytuły przed imieniem („mgr”, „dr”) NIE są pomijane przez `nameKey`: taki kontakt nie pojawi się
+  w ramce, dopóki nie poprawi się nazwy. Dane z poczekalni na kontakt przenosi się tylko przez ten moduł
   (inaczej wyświetlenia giną albo się dublują). Starego adresu aplikacja nie pamięta (zostaje tylko w szczegółach wpisu `inbox.merged`). Bez migracji. Spec 13.8.
 - Szczegóły funkcji są w `.claude/rules/` (kalendarz, statystyki i dashboard, powiadomienia i raport, dane z rozszerzenia, szkic BOM, LinkedIn)
   i ładują się przy pasujących plikach. Przed planowaniem zmian w którejś z nich przeczytaj odpowiedni plik.
