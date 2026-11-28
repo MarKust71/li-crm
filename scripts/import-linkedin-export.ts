@@ -9,7 +9,8 @@
  * (domyślnie _linkedin-probe/), usuwa powtórzone rekordy i wypisuje datę pobrania. Dalszy przebieg jest taki sam.
  *
  * Domyślny folder CSV: _linkedin-probe/export/unpacked. Baza docelowa = DATABASE_URL (host wypisywany na początku).
- * Na terminal trafiają wyłącznie liczby. Skrypt jest powtarzalny: pomija to, co już jest w bazie.
+ * Na terminal trafiają liczby; wyjątek: ostrzeżenie o nowych osobach, których imię i nazwisko jest już w bazie (nazwisko i adresy profili).
+ * Skrypt jest powtarzalny: pomija to, co już jest w bazie.
  *
  * Co robi (osoba = znormalizowany adres profilu, spec 6.1):
  *  1. Kontakt istnieje, jest w Connections, a nie ma `ACCEPTED` → dodaje `ACCEPTED` z „Connected On” (północ czasu warszawskiego).
@@ -28,6 +29,7 @@ import { join } from "node:path";
 import { addEventTx } from "../lib/contact-events";
 import { logActivity } from "../lib/activity-log";
 import { warsawToUtc } from "../lib/dates";
+import { groupByNameKey, nameKey } from "../lib/duplicate-names";
 import { prisma } from "../lib/prisma";
 import { normalizeProfileUrl } from "../lib/profile-url";
 import { dayWarsaw, importedPersonText, loadCsv, loadSnapshot, parseConnectedOn, parseSentAt, type ImportedEvent } from "./linkedin-export-core";
@@ -165,6 +167,20 @@ async function main() {
   const years = new Map<string, number>();
   for (const x of created) if (x.accepted) years.set(x.person.connectedOn!.slice(0, 4), (years.get(x.person.connectedOn!.slice(0, 4)) ?? 0) + 1);
   console.log(`  nowe z przyjęciem wg roku „Connected On”: ${JSON.stringify(Object.fromEntries([...years].sort()))}`);
+
+  // Osobę rozpoznajemy po adresie profilu: po jego zmianie w LinkedIn „nowy” bywa kimś, kto już jest w bazie. Szukamy też wśród zarchiwizowanych.
+  const sameName = groupByNameKey(contacts);
+  const suspects = created.flatMap((x) => {
+    const found = sameName.get(nameKey(x.person.name) ?? "");
+    return found ? [{ person: x.person, found }] : [];
+  });
+  if (suspects.length) {
+    console.log(`\nUWAGA: ${suspects.length} z nowych kontaktów ma to samo imię i nazwisko co ktoś w bazie. Porównaj profile przed --apply (to może być ta sama osoba po zmianie adresu):`);
+    for (const s of suspects) {
+      console.log(`  ${s.person.name}\n    nowy:   ${s.person.url}`);
+      for (const c of s.found) console.log(`    w bazie: ${c.profileUrl}${c.archived ? " (zarchiwizowany)" : ""}`);
+    }
+  }
 
   if (!apply) return console.log("\nNa sucho: nic nie zmieniono. Dodaj --apply, żeby wykonać.");
 

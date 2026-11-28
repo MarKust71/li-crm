@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { prisma } from "./prisma";
 import { compareNames, parseSearch } from "./contacts-search";
 import { addDays, parseDateInput, todayWarsaw } from "./dates";
+import { duplicateNameIds } from "./duplicate-names";
 import { SOURCE_LABEL, STAGES } from "./labels";
 
 export const PAGE_SIZE = 50;
@@ -39,6 +40,8 @@ export type ContactFilters = {
   otw: boolean;
   /** Tylko kontakty ze zdarzeniem „Wyświetlił(a) mój profil” (znacznik „Viewed”). */
   viewed: boolean;
+  /** Tylko osoby o powtarzającym się imieniu i nazwisku (możliwe duplikaty po zmianie adresu profilu, lib/duplicate-names.ts). */
+  dup: boolean;
   /** Wątek LinkedIn: tylko kontakty z zapisanym wątkiem / tylko bez niego. */
   thread: "" | "with" | "without";
   archived: ArchivedFilter;
@@ -71,6 +74,7 @@ export function parseFilters(params: RawParams): ContactFilters {
     tag: first(params.tag).slice(0, 200),
     otw: first(params.otw) === "1",
     viewed: first(params.viewed) === "1",
+    dup: first(params.dup) === "1",
     thread: first(params.thread) === "with" ? "with" : first(params.thread) === "without" ? "without" : "",
     archived: archived === "only" || archived === "all" ? archived : "active",
     sort: validSort ? (sort as SortKey) : "",
@@ -79,7 +83,13 @@ export function parseFilters(params: RawParams): ContactFilters {
   };
 }
 
-function buildWhere(f: ContactFilters): Prisma.ContactWhereInput {
+/** Możliwe duplikaty (id → klucz nazwy). Liczone z całej bazy, niezależnie od pozostałych filtrów; null, gdy filtr jest wyłączony. */
+async function duplicatesFor(f: ContactFilters): Promise<Map<string, string> | null> {
+  if (!f.dup) return null;
+  return duplicateNameIds(await prisma.contact.findMany({ select: { id: true, name: true, archived: true } }));
+}
+
+function buildWhere(f: ContactFilters, dups: Map<string, string> | null): Prisma.ContactWhereInput {
   const and: Prisma.ContactWhereInput[] = [];
   // trzy pola tekstowe o tej samej składni (lib/contacts-search.ts), połączone ORAZ: kolejne pola zawężają wynik
   for (const [text, fields] of [
@@ -103,6 +113,7 @@ function buildWhere(f: ContactFilters): Prisma.ContactWhereInput {
   else if (f.tag) and.push({ tags: { some: { tag: { name: f.tag } } } });
   if (f.otw) and.push({ openToWork: true });
   if (f.viewed) and.push({ events: { some: { type: "VIEWED_MY_PROFILE" } } });
+  if (dups) and.push({ id: { in: [...dups.keys()] } });
   if (f.thread === "with") and.push({ threadUrl: { not: null } });
   if (f.thread === "without") and.push({ threadUrl: null });
   if (f.archived === "active") and.push({ archived: false });
@@ -170,7 +181,9 @@ async function lastActivityFor(ids?: string[]) {
 
 export async function listContacts(f: ContactFilters) {
   await connection(); // filtr „Dodano” czyta bieżący czas (buildWhere): ma się wykonać przy żądaniu, nie przy prerenderze
-  const where = buildWhere(f);
+  const dups = await duplicatesFor(f);
+  const where = buildWhere(f, dups);
+  if (dups && !f.sort) return pageOf(await idsByDuplicateName(dups, where), f);
   if (f.sort === "activity") return listByActivity(f, where);
   if (f.sort === "occupation") return listByOccupation(f, where);
   if (f.sort === "name" || f.sort === "stage" || f.sort === "tags") return pageOf(await idsByColumns(f, where), f);
@@ -280,10 +293,21 @@ async function idsByColumns(f: ContactFilters, where: Prisma.ContactWhereInput) 
   return rows.map((r) => r.id);
 }
 
+// Filtr duplikatów bez wybranej kolumny: kolejność wg klucza nazwy, żeby osoby z jednej grupy stały obok siebie także wtedy,
+// gdy zapisano je różnie (polskie znaki, dopisek po przecinku).
+async function idsByDuplicateName(dups: Map<string, string>, where: Prisma.ContactWhereInput) {
+  const rows = await prisma.contact.findMany({ where, select: { id: true, name: true } });
+  const key = (id: string) => dups.get(id) ?? "";
+  rows.sort((a, b) => key(a.id).localeCompare(key(b.id), "pl") || byName(a, b));
+  return rows.map((r) => r.id);
+}
+
 /** Wszystkie id pasujące do filtrów w kolejności listy (do nawigacji "poprzedni / następny" na karcie kontaktu). */
 async function allIds(f: ContactFilters): Promise<string[]> {
   await connection(); // jak w listContacts: buildWhere czyta bieżący czas
-  const where = buildWhere(f);
+  const dups = await duplicatesFor(f);
+  const where = buildWhere(f, dups);
+  if (dups && !f.sort) return idsByDuplicateName(dups, where);
   if (f.sort === "activity") return (await idsByActivity(f, where)).ids;
   if (f.sort === "occupation") return idsByOccupation(f, where);
   if (f.sort === "name" || f.sort === "stage" || f.sort === "tags") return idsByColumns(f, where);
@@ -310,6 +334,7 @@ export function filtersQuery(f: ContactFilters, page: number): string {
   if (f.tag) p.set("tag", f.tag);
   if (f.otw) p.set("otw", "1");
   if (f.viewed) p.set("viewed", "1");
+  if (f.dup) p.set("dup", "1");
   if (f.thread) p.set("thread", f.thread);
   if (f.archived !== "active") p.set("archived", f.archived);
   if (f.sort) {
