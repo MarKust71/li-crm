@@ -13,6 +13,7 @@ paths:
   → `npm run backup` z `BACKUP_DATABASE_URL` → skrypt importu `--api` na sucho z `DATABASE_URL`/`DIRECT_URL` produkcji (adresów nie wypisywać)
   → po zgodzie `--apply` → ponownie na sucho (powinno być 0). `--apply` to flaga skryptu importu, nie sondy (sonda uzna ją za nazwę domeny: błąd 400).
   Po imporcie podać użytkownikowi, kogo i co zmienił (z wpisów `import.linkedin_contact`).
-  Osobę rozpoznajemy tylko po adresie profilu: po zmianie adresu w LinkedIn import zakłada drugi kontakt. Skrypt (także na sucho) wypisuje „UWAGA” z adresami obu
-  profili, gdy imię i nazwisko nowej osoby (`nameKey`, `lib/duplicate-names.ts`) jest już w bazie, również w archiwum; niczego nie blokuje ani nie łączy.
-  Przy takim ostrzeżeniu pokazać je użytkownikowi przed `--apply`. Rozwiązanie: pełna historia na kontakcie z aktualnym adresem, stary zarchiwizowany (nie usuwamy).
+  Osobę rozpoznajemy po aktualnym albo poprzednim adresie profilu (`ContactPreviousUrl`; rekordy pod oboma łączy `mergeByContact`). Po zmianie adresu, której aplikacja
+  nie zna, import nadal założy drugi kontakt. Skrypt (także na sucho) wypisuje wszystkie nowe kontakty z adresami i „PODOBNY w bazie” (`similarNames`: pomija tytuły,
+  łapie dopiski; także archiwum); niczego nie blokuje ani nie łączy. Listę nowych (a zwłaszcza ostrzeżenia) pokazać użytkownikowi przed `--apply`. Brak ostrzeżenia
+  nie wyklucza duplikatu. Rozwiązanie: pełna historia na kontakcie z aktualnym adresem, stary zarchiwizowany (nie usuwamy).

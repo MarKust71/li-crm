@@ -117,3 +117,41 @@ export function importedPersonText(
   const parts = [...(person.isNew ? ["nowy kontakt"] : []), ...events, ...(person.filled.length ? [`uzupełniono: ${person.filled.join(", ")}`] : [])];
   return `Import z LinkedIn (${sourceName}): ${person.name}, ${parts.join("; ")}`;
 }
+
+export type ExportPerson = {
+  url: string;
+  name: string;
+  email: string | null;
+  occupation: string | null;
+  connectedOn: string | null; // YYYY-MM-DD
+  invite: { dir: "OUTGOING" | "INCOMING"; at: Date; message: string | null } | null;
+};
+
+/**
+ * LinkedIn potrafi podawać tę samą osobę pod starym i nowym adresem. Rekordy sprowadzone do jednego adresu kontaktu łączymy
+ * PRZED planowaniem zmian (inaczej te same zdarzenia dodałyby się dwa razy). `canonical` = aktualny adres kontaktu dla adresu z LinkedIn.
+ * Nazwa, e-mail, stanowisko i zaproszenie: pierwszeństwo ma rekord spod aktualnego adresu; data przyjęcia: wcześniejsza.
+ */
+export function mergeByContact(people: Iterable<ExportPerson>, canonical: (url: string) => string): { people: Map<string, ExportPerson>; viaPrevious: ExportPerson[] } {
+  const out = new Map<string, ExportPerson>();
+  const viaPrevious: ExportPerson[] = [];
+  const list = [...people];
+  for (const p of list) if (canonical(p.url) !== p.url) viaPrevious.push(p);
+  // najpierw rekordy spod aktualnego adresu, żeby ich pola wygrywały
+  list.sort((a, b) => Number(canonical(a.url) !== a.url) - Number(canonical(b.url) !== b.url));
+  for (const p of list) {
+    const url = canonical(p.url);
+    const first = out.get(url);
+    if (!first) out.set(url, { ...p, url });
+    else
+      out.set(url, {
+        url,
+        name: first.name || p.name,
+        email: first.email ?? p.email,
+        occupation: first.occupation ?? p.occupation,
+        connectedOn: first.connectedOn && p.connectedOn ? (first.connectedOn < p.connectedOn ? first.connectedOn : p.connectedOn) : (first.connectedOn ?? p.connectedOn),
+        invite: first.invite ?? p.invite,
+      });
+  }
+  return { people: out, viaPrevious };
+}

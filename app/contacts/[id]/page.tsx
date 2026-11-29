@@ -39,6 +39,7 @@ import {
   archiveAction,
   deleteEventAction,
   markViewedAction,
+  removePreviousUrlAction,
   toggleOpenToWorkAction,
   unarchiveAction,
   updateDetailsAction,
@@ -54,7 +55,7 @@ const ERRORS: Record<string, string> = {
   date: "Niepoprawna data.",
   reason: "Wybierz powód archiwizacji.",
   profile: "Adres profilu musi mieć postać https://www.linkedin.com/in/… Nic nie zapisano.",
-  "profile-taken": "Inny kontakt ma już ten adres profilu. Nic nie zapisano.",
+  "profile-taken": "Inny kontakt ma już ten adres profilu (aktualny albo poprzedni). Nic nie zapisano.",
   thread: "Adres wątku musi mieć postać https://www.linkedin.com/messaging/thread/… (skopiuj go z paska adresu rozmowy na LinkedIn). Nic nie zapisano.",
   notfound: "Nie znaleziono przypomnienia (mogło zostać już zmienione lub usunięte).",
   delay: "Podaj liczbę od 1 do 3650 i jednostkę.",
@@ -278,6 +279,26 @@ async function ContactCard({ params, searchParams }: Props) {
                   {contact.profileUrl.replace("https://www.", "")} ↗
                 </a>
               </dd>
+              {contact.previousUrls.length > 0 && (
+                <>
+                  <dt>Poprzednie adresy</dt>
+                  <dd className="flex flex-col gap-1">
+                    {contact.previousUrls.map((u) => (
+                      <span key={u.id} className="flex flex-wrap items-center gap-x-2">
+                        <span className="break-all text-muted-foreground">{u.profileUrl.replace("https://www.", "")}</span>
+                        <ConfirmDeleteDialog
+                          fieldName="previousUrlId"
+                          id={u.id}
+                          action={removePreviousUrlAction}
+                          title="Usunąć poprzedni adres?"
+                          description={`Importy podające adres ${u.profileUrl.replace("https://www.", "")} przestaną trafiać do tego kontaktu i mogą założyć osobę od nowa. Danych, które już są na kontakcie, to nie zmieni.`}
+                          extra={{ id: contact.id }}
+                        />
+                      </span>
+                    ))}
+                  </dd>
+                </>
+              )}
               {contact.location && (
                 <>
                   <dt>Lokalizacja</dt>

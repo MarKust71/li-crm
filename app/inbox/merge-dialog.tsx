@@ -36,7 +36,7 @@ export function MergeDialog({ candidateId, contactId, name, oldUrl, newUrl, arch
                 <br />
                 Nowy: {newUrl}
               </p>
-              <p>Historia i etap zostają. Wyświetlenia profilu z poczekalni przejdą na kontakt, a wpis z poczekalni zniknie.</p>
+              <p>Historia i etap zostają, a obecny adres zostanie zapamiętany jako poprzedni. Wyświetlenia profilu z poczekalni przejdą na kontakt, a wpis z poczekalni zniknie.</p>
               {archived && <p>Kontakt jest zarchiwizowany i taki zostanie.</p>}
             </div>
           </AlertDialogDescription>

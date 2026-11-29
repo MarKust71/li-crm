@@ -97,7 +97,7 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
       {sp.nieudane && (
         <Alert variant="destructive">
           <AlertDescription>
-            {sp.nieudane === "taken" ? "Ten adres profilu ma już inny kontakt. Nic nie zmieniono." : "Nie można połączyć: wpis lub kontakt zmienił się w międzyczasie. Nic nie zmieniono."}
+            {sp.nieudane === "taken" ? "Ten adres profilu ma już inny kontakt (aktualny albo poprzedni). Nic nie zmieniono." : "Nie można połączyć: wpis lub kontakt zmienił się w międzyczasie. Nic nie zmieniono."}
           </AlertDescription>
         </Alert>
       )}

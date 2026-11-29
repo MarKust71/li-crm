@@ -9,7 +9,9 @@
  * (domyślnie _linkedin-probe/), usuwa powtórzone rekordy i wypisuje datę pobrania. Dalszy przebieg jest taki sam.
  *
  * Domyślny folder CSV: _linkedin-probe/export/unpacked. Baza docelowa = DATABASE_URL (host wypisywany na początku).
- * Na terminal trafiają liczby; wyjątek: ostrzeżenie o nowych osobach, których imię i nazwisko jest już w bazie (nazwisko i adresy profili).
+ * Osobę rozpoznajemy po aktualnym albo poprzednim adresie profilu (ContactPreviousUrl); rekordy tej samej osoby pod oboma adresami są łączone.
+ * Na terminal trafiają liczby; wyjątki: osoby dopasowane po poprzednim adresie oraz lista nowych kontaktów (nazwy i adresy profili)
+ * z ostrzeżeniem, gdy ktoś o podobnym imieniu i nazwisku jest już w bazie.
  * Skrypt jest powtarzalny: pomija to, co już jest w bazie.
  *
  * Co robi (osoba = znormalizowany adres profilu, spec 6.1):
@@ -29,10 +31,10 @@ import { join } from "node:path";
 import { addEventTx } from "../lib/contact-events";
 import { logActivity } from "../lib/activity-log";
 import { warsawToUtc } from "../lib/dates";
-import { groupByNameKey, nameKey } from "../lib/duplicate-names";
+import { similarNames } from "../lib/duplicate-names";
 import { prisma } from "../lib/prisma";
 import { normalizeProfileUrl } from "../lib/profile-url";
-import { dayWarsaw, importedPersonText, loadCsv, loadSnapshot, parseConnectedOn, parseSentAt, type ImportedEvent } from "./linkedin-export-core";
+import { dayWarsaw, importedPersonText, loadCsv, loadSnapshot, mergeByContact, parseConnectedOn, parseSentAt, type ExportPerson as Person, type ImportedEvent } from "./linkedin-export-core";
 
 const apply = process.argv.includes("--apply");
 const fromApi = process.argv.includes("--api");
@@ -46,15 +48,6 @@ function loadRows(domain: "CONNECTIONS" | "INVITATIONS", csv: string): Record<st
   console.log(`API ${domain}: ${s.raw} rekordów, po usunięciu powtórek ${s.rows.length} (pobrano ${savedAt})`);
   return s.rows;
 }
-
-type Person = {
-  url: string;
-  name: string;
-  email: string | null;
-  occupation: string | null;
-  connectedOn: string | null; // YYYY-MM-DD
-  invite: { dir: "OUTGOING" | "INCOMING"; at: Date; message: string | null } | null;
-};
 
 const clean = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 const dayToUtc = (day: string) => {
@@ -124,13 +117,18 @@ async function relabel() {
 async function main() {
   if (process.argv.includes("--relabel")) return relabel();
   console.log(`Baza: ${new URL(process.env.DATABASE_URL!).host} · tryb: ${apply ? "WYKONANIE" : "na sucho"}`);
-  const { people, own, skipped } = collect();
-  console.log(`Źródło: ${sourceName}, ${people.size} osób (pominięte wiersze bez adresu/nazwy/daty: ${skipped}${own ? "" : ", UWAGA: nie ustalono własnego adresu"})`);
+  const collected = collect();
+  const { own, skipped } = collected;
+  console.log(`Źródło: ${sourceName}, ${collected.people.size} osób (pominięte wiersze bez adresu/nazwy/daty: ${skipped}${own ? "" : ", UWAGA: nie ustalono własnego adresu"})`);
 
   const contacts = await prisma.contact.findMany({
     select: { id: true, name: true, profileUrl: true, direction: true, email: true, occupation: true, archived: true, events: { where: { type: { in: ["INVITE_SENT", "INVITE_RECEIVED", "ACCEPTED"] } }, select: { type: true, occurredAt: true, dateUnknown: true } } },
   });
   const byUrl = new Map(contacts.map((c) => [c.profileUrl, c]));
+  // poprzednie adresy: rekord spod starego adresu należy do kontaktu (aktualny adres ma pierwszeństwo)
+  const previous = new Map((await prisma.contactPreviousUrl.findMany({ select: { profileUrl: true, contact: { select: { profileUrl: true } } } })).map((p) => [p.profileUrl, p.contact.profileUrl]));
+  const { people, viaPrevious } = mergeByContact(collected.people.values(), (url) => (byUrl.has(url) ? url : (previous.get(url) ?? url)));
+  if (viaPrevious.length) console.log(`Rekordy dopasowane po poprzednim adresie profilu: ${viaPrevious.length}`);
   const openReconnect = new Set((await prisma.reminder.findMany({ where: { kind: "RECONNECT", status: "OPEN" }, select: { contactId: true } })).map((r) => r.contactId));
 
   type Plan = { person: Person; contactId: string | null; direction: "OUTBOUND" | "INBOUND"; invite: { type: "INVITE_SENT" | "INVITE_RECEIVED"; at: Date; message: string | null; dateUnknown: boolean } | null; accepted: Date | null; fillEmail: string | null; fillOccupation: string | null };
@@ -168,18 +166,25 @@ async function main() {
   for (const x of created) if (x.accepted) years.set(x.person.connectedOn!.slice(0, 4), (years.get(x.person.connectedOn!.slice(0, 4)) ?? 0) + 1);
   console.log(`  nowe z przyjęciem wg roku „Connected On”: ${JSON.stringify(Object.fromEntries([...years].sort()))}`);
 
-  // Osobę rozpoznajemy po adresie profilu: po jego zmianie w LinkedIn „nowy” bywa kimś, kto już jest w bazie. Szukamy też wśród zarchiwizowanych.
-  const sameName = groupByNameKey(contacts);
-  const suspects = created.flatMap((x) => {
-    const found = sameName.get(nameKey(x.person.name) ?? "");
-    return found ? [{ person: x.person, found }] : [];
-  });
-  if (suspects.length) {
-    console.log(`\nUWAGA: ${suspects.length} z nowych kontaktów ma to samo imię i nazwisko co ktoś w bazie. Porównaj profile przed --apply (to może być ta sama osoba po zmianie adresu):`);
-    for (const s of suspects) {
-      console.log(`  ${s.person.name}\n    nowy:   ${s.person.url}`);
-      for (const c of s.found) console.log(`    w bazie: ${c.profileUrl}${c.archived ? " (zarchiwizowany)" : ""}`);
+  // dopasowania po poprzednim adresie, które coś zmieniają: pokazujemy, kogo dotyczą
+  const changed = new Set(plans.map((x) => x.person.url));
+  for (const p of viaPrevious) {
+    const url = previous.get(p.url)!;
+    if (changed.has(url)) console.log(`  zmiana przez poprzedni adres: ${byUrl.get(url)!.name} (${p.url} → ${url})`);
+  }
+
+  // Kto powstanie jako nowy kontakt. Po zmianie adresu, której aplikacja nie zna, „nowy” bywa kimś, kto już jest w bazie:
+  // szukamy podobnych nazw także wśród zarchiwizowanych (tytuły i dopiski w nazwie nie przeszkadzają).
+  if (created.length) {
+    let warned = 0;
+    console.log("\nNowe kontakty:");
+    for (const x of created) {
+      console.log(`  ${x.person.name}\n    ${x.person.url}`);
+      const found = similarNames(contacts, x.person.name);
+      if (found.length) warned++;
+      for (const c of found) console.log(`    PODOBNY w bazie: ${c.name}, ${c.profileUrl}${c.archived ? " (zarchiwizowany)" : ""}`);
     }
+    if (warned) console.log(`\nUWAGA: ${warned} z nowych kontaktów ma w bazie osobę o podobnym imieniu i nazwisku. Porównaj profile przed --apply (to może być ta sama osoba po zmianie adresu).`);
   }
 
   if (!apply) return console.log("\nNa sucho: nic nie zmieniono. Dodaj --apply, żeby wykonać.");

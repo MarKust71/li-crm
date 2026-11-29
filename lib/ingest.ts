@@ -1,5 +1,7 @@
+import type { Prisma } from "@prisma/client";
 import { logActivity } from "./activity-log";
 import { dropCandidates, upsertCandidates } from "./candidates";
+import { resolveContactIds } from "./contact-urls";
 import { syncStaleInvites } from "./reminders";
 import { cleanOccupation } from "./contacts";
 import { contactChangeText, nameMatchesProfile, parseViewedAgo, profileReportText, pymkReportText, resolveScrapedAt, reportText, type ContactChange, type IngestReport, type ProfileInput, type ProfileReport, type OtwReading, type PymkInput, type PymkReport, type ViewerInput } from "./ingest-core";
@@ -29,6 +31,28 @@ async function syncOpenToWork(
     for (const c of batch) noteChange(changes, c, { openToWork: on ? "on" : "off" });
   }
   return out;
+}
+
+/** Kontakty dla adresów z importu, po aktualnym albo poprzednim adresie. Klucz = adres z importu, więc dwa adresy mogą wskazywać ten sam kontakt. */
+async function knownContacts<S extends Prisma.ContactSelect & { id: true }>(urls: string[], select: S) {
+  const ids = await resolveContactIds(urls);
+  type Row = Prisma.ContactGetPayload<{ select: { id: true } }> & Prisma.ContactGetPayload<{ select: S }>;
+  const rows = (ids.size ? await prisma.contact.findMany({ where: { id: { in: [...ids.values()] } }, select: select as Prisma.ContactSelect }) : []) as unknown as Row[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return new Map([...ids].flatMap(([url, id]) => (byId.has(id) ? [[url, byId.get(id)!] as const] : [])));
+}
+
+/**
+ * Po jednej pozycji importu na kontakt, do pól opisujących osobę („Zajęcie”, „Open to work”): gdy ta sama osoba przyszła pod starym
+ * i aktualnym adresem, liczy się odczyt spod aktualnego.
+ */
+function onePerContact<P extends { profileUrl: string }>(people: P[], known: Map<string, { id: string; profileUrl: string }>): P[] {
+  const out = new Map<string, P>();
+  for (const p of people) {
+    const c = known.get(p.profileUrl);
+    if (c && (!out.has(c.id) || p.profileUrl === c.profileUrl)) out.set(c.id, p);
+  }
+  return [...out.values()];
 }
 
 /** Zmiany z jednego importu zebrane po kontakcie (klucz = id): jedna osoba to jeden wpis w dzienniku. */
@@ -102,7 +126,7 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
   const changes: ContactChanges = new Map();
   try {
     const select = { id: true, profileUrl: true, name: true, occupation: true, archived: true, openToWork: true } as const;
-    const known = new Map((await prisma.contact.findMany({ where: { profileUrl: { in: people.map((p) => p.profileUrl) } }, select })).map((c) => [c.profileUrl, c]));
+    const known = await knownContacts(people.map((p) => p.profileUrl), select);
 
     // nowe osoby (z pewnym imieniem) → poczekalnia
     const fresh = people.filter((p) => !known.has(p.profileUrl) && p.nameOk);
@@ -114,16 +138,14 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
     report.rejected = queue.rejected;
 
     // znane kontakty: uzupełnienie pustego „Zajęcia” i „Open to work” wg odczytu
-    const fills = people.filter((p) => {
-      const c = known.get(p.profileUrl);
-      return c && p.occupation && !cleanOccupation(c.occupation);
-    });
+    const unique = onePerContact(people, known);
+    const fills = unique.filter((p) => p.occupation && !cleanOccupation(known.get(p.profileUrl)!.occupation));
     if (fills.length) {
       await prisma.$transaction(fills.map((p) => prisma.contact.update({ where: { id: known.get(p.profileUrl)!.id }, data: { occupation: p.occupation } })));
       report.occupationFilled = fills.length;
       for (const p of fills) noteChange(changes, known.get(p.profileUrl)!, { occupationFilled: true });
     }
-    const otw = await syncOpenToWork(people, known, changes);
+    const otw = await syncOpenToWork(unique, known, changes);
     report.openToWorkSet = otw.set;
     report.openToWorkCleared = otw.cleared;
 
@@ -148,6 +170,8 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
         const dup = (byContact.get(contactId) ?? []).some((t) => Math.abs(t - p.viewed.at.getTime()) <= p.viewed.toleranceMs);
         if (dup) report.duplicates++;
         else {
+          // ta sama osoba bywa w jednej liście pod starym i aktualnym adresem: drugie wyświetlenie to powtórka
+          byContact.set(contactId, [...(byContact.get(contactId) ?? []), p.viewed.at.getTime()]);
           add.push({ contactId, type: "VIEWED_MY_PROFILE", occurredAt: p.viewed.at });
           viewed.push({ contact: known.get(p.profileUrl)!, at: p.viewed.at });
         }
@@ -226,7 +250,7 @@ export async function ingestProfile(item: ProfileInput): Promise<{ report: Profi
   } else {
     try {
       const occupation = cleanOccupation(item.occupation);
-      const existing = await prisma.contact.findUnique({ where: { profileUrl }, select: { id: true, name: true, location: true, occupation: true, openToWork: true, archived: true } });
+      const existing = (await knownContacts([profileUrl], { id: true, name: true, location: true, occupation: true, openToWork: true, archived: true })).get(profileUrl);
       if (existing) {
         const data: { location?: string; occupation?: string; openToWork?: boolean } = {};
         if (item.location && !existing.location?.trim()) data.location = item.location;
@@ -307,7 +331,7 @@ export async function ingestPymk(
   const changes: ContactChanges = new Map();
   try {
     const select = { id: true, profileUrl: true, name: true, occupation: true, openToWork: true } as const;
-    const known = new Map((await prisma.contact.findMany({ where: { profileUrl: { in: people.map((p) => p.profileUrl) } }, select })).map((c) => [c.profileUrl, c]));
+    const known = await knownContacts(people.map((p) => p.profileUrl), select);
     report.known = known.size;
 
     // nie-kontakty → poczekalnia
@@ -318,16 +342,14 @@ export async function ingestPymk(
     report.rejected = queue.rejected;
 
     // znane kontakty: uzupełnienie pustego „Zajęcia” i „Open to work” wg odczytu
-    const fills = people.filter((p) => {
-      const c = known.get(p.profileUrl);
-      return c && p.occupation && !cleanOccupation(c.occupation);
-    });
+    const unique = onePerContact(people, known);
+    const fills = unique.filter((p) => p.occupation && !cleanOccupation(known.get(p.profileUrl)!.occupation));
     if (fills.length) {
       await prisma.$transaction(fills.map((p) => prisma.contact.update({ where: { id: known.get(p.profileUrl)!.id }, data: { occupation: p.occupation } })));
       report.occupationFilled = fills.length;
       for (const p of fills) noteChange(changes, known.get(p.profileUrl)!, { occupationFilled: true });
     }
-    const otw = await syncOpenToWork(people, known, changes);
+    const otw = await syncOpenToWork(unique, known, changes);
     report.openToWorkSet = otw.set;
     report.openToWorkCleared = otw.cleared;
     // osoba, która stała się kontaktem inną drogą, nie powinna wisieć w poczekalni

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { requireAccess } from "@/lib/access";
 import { normalizeThreadUrl } from "@/lib/calendar-parse";
+import { removePreviousUrl, urlOwnerId } from "@/lib/contact-urls";
 import { addContactEvent, deleteContactEvent, setArchived, setOpenToWork, updateContactDetails } from "@/lib/contact-events";
 import { normalizeProfileUrl } from "@/lib/profile-url";
 import { VIEWED_UNKNOWN_DATE } from "@/lib/viewed";
@@ -116,8 +117,8 @@ export async function updateDetailsAction(formData: FormData) {
   const profileUrl = profileRaw ? normalizeProfileUrl(profileRaw) : null;
   if (profileRaw && !profileUrl) await done(id, "profile");
   if (profileUrl) {
-    const taken = await prisma.contact.findFirst({ where: { profileUrl, id: { not: id } }, select: { id: true } });
-    if (taken) await done(id, "profile-taken", { taken: taken.id });
+    const taken = await urlOwnerId(profileUrl, id);
+    if (taken) await done(id, "profile-taken", { taken });
   }
   await updateContactDetails(id, {
     name: text(formData.get("name"), 200), // puste pole = bez zmiany imienia
@@ -130,5 +131,13 @@ export async function updateDetailsAction(formData: FormData) {
     phone: text(formData.get("phone"), 50),
     info: text(formData.get("info"), 10000),
   }, { applyLocationToAll: formData.get("applyLocationToAll") === "on" });
+  await done(id);
+}
+
+export async function removePreviousUrlAction(formData: FormData) {
+  await requireAccess();
+  const id = await contactIdFrom(formData);
+  const previousUrlId = text(formData.get("previousUrlId"), 64);
+  if (previousUrlId) await removePreviousUrl(id, previousUrlId);
   await done(id);
 }

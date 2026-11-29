@@ -95,7 +95,13 @@ Schemat bazy: `prisma/schema.prisma`.
   To samo przejęcie wpisu robi zapis „Edytuj dane”, gdy w poczekalni jest wpis pod adresem kontaktu: decyduje sam adres, od razu przy zapisie (nie przy
   otwarciu poczekalni), bez potwierdzenia, porównania nazw i cofania. Tytuły przed imieniem („mgr”, „dr”) NIE są pomijane przez `nameKey`: taki kontakt nie pojawi się
   w ramce, dopóki nie poprawi się nazwy. Dane z poczekalni na kontakt przenosi się tylko przez ten moduł
-  (inaczej wyświetlenia giną albo się dublują). Starego adresu aplikacja nie pamięta (zostaje tylko w szczegółach wpisu `inbox.merged`). Bez migracji. Spec 13.8.
+  (inaczej wyświetlenia giną albo się dublują). Spec 13.8.
+- Poprzednie adresy profilu (`ContactPreviousUrl`, `lib/contact-urls.ts`, spec 13.9): każda zmiana adresu („To ta sama osoba”, „Edytuj dane”) zapamiętuje stary
+  (`changeProfileUrlTx`), a importy dalej trafiają nim do kontaktu. Kontaktu po adresie szukaj WYŁĄCZNIE przez `resolveContactIds` (aktualny przed poprzednim),
+  a zajętość nowego adresu sprawdzaj `urlOwnerId` (aktualny i poprzednie; tej unikalności baza nie wymusza między tabelami). Gołe `prisma.contact` po `profileUrl`
+  w nowym kodzie to błąd: zakłada duplikaty i gubi wyświetlenia z poczekalni. Import nigdy sam nie zmienia aktualnego adresu. Poprzedni adres da się usunąć na
+  karcie (np. po błędnym połączeniu; `contact.previous_url_removed`); ręcznego dodawania nie ma. Dawne zmiany: `scripts/backfill-previous-urls.ts` (na sucho / `--apply`;
+  z dziennika i kopii w `_backups/`). Skrypty jednorazowego importu arkuszy i kalendarza nie uwzględniają poprzednich adresów.
 - Szczegóły funkcji są w `.claude/rules/` (kalendarz, statystyki i dashboard, powiadomienia i raport, dane z rozszerzenia, szkic BOM, LinkedIn)
   i ładują się przy pasujących plikach. Przed planowaniem zmian w którejś z nich przeczytaj odpowiedni plik.
 - Kontaktów nie usuwamy: błędny kontakt się archiwizuje.

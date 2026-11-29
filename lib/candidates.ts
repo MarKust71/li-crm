@@ -2,6 +2,7 @@ import { Prisma, type CandidateStatus, type Source } from "@prisma/client";
 import { logActivity } from "./activity-log";
 import { absorbCandidateTx, absorbText, moveViewsTx } from "./candidate-absorb";
 import { markContactCalendarPending } from "./contact-events";
+import { changeProfileUrlTx, resolveContactIds, urlOwnerId } from "./contact-urls";
 import { cleanOccupation } from "./contacts";
 import { groupByNameKey, nameKey } from "./duplicate-names";
 import { prisma } from "./prisma";
@@ -126,7 +127,7 @@ export async function dropCandidates(profileUrls: string[]): Promise<void> {
   // zapisane wyświetlenia profilu przechodzą na kontakt jako zdarzenia (inaczej zniknęłyby razem z wpisem)
   const withViews = await prisma.candidate.findMany({ where: { profileUrl: { in: profileUrls }, views: { some: {} } }, select: { id: true, profileUrl: true } });
   if (withViews.length) {
-    const contacts = new Map((await prisma.contact.findMany({ where: { profileUrl: { in: withViews.map((c) => c.profileUrl) } }, select: { id: true, profileUrl: true } })).map((c) => [c.profileUrl, c.id]));
+    const contacts = await resolveContactIds(withViews.map((c) => c.profileUrl));
     for (const c of withViews) {
       const contactId = contacts.get(c.profileUrl);
       if (!contactId) continue;
@@ -165,10 +166,17 @@ export async function mergeCandidateIntoContact(candidateId: string, contactId: 
         tx.contact.findUnique({ where: { id: contactId }, select: { name: true, profileUrl: true } }),
       ]);
       if (!candidate || !contact || nameKey(candidate.name) === null || nameKey(candidate.name) !== nameKey(contact.name)) return "gone" as const;
-      if (await tx.contact.findFirst({ where: { profileUrl: candidate.profileUrl, id: { not: contactId } }, select: { id: true } })) return "taken" as const;
+      if (await urlOwnerId(candidate.profileUrl, contactId, tx)) return "taken" as const;
       const absorbed = await absorbCandidateTx(tx, contactId, candidateId);
       if (!absorbed) return "gone" as const;
-      await tx.contact.update({ where: { id: contactId }, data: { profileUrl: candidate.profileUrl } });
+      await changeProfileUrlTx(tx, contactId, contact.profileUrl, candidate.profileUrl);
+      // wpis w poczekalni pod starym adresem to też ta sama osoba
+      const leftover = await tx.candidate.findUnique({ where: { profileUrl: contact.profileUrl }, select: { id: true } });
+      const more = leftover ? await absorbCandidateTx(tx, contactId, leftover.id) : null;
+      if (more) {
+        absorbed.views += more.views;
+        absorbed.filled.push(...more.filled);
+      }
       await logActivity(
         { source: "UI", action: "inbox.merged", contactId, summary: `Poczekalnia: ${contact.name} to ta sama osoba, zmieniono adres profilu (${absorbText(absorbed)})`, details: { from: contact.profileUrl, to: candidate.profileUrl, views: absorbed.views, filled: absorbed.filled } },
         tx,
@@ -190,8 +198,10 @@ export async function acceptCandidates(ids: string[]): Promise<{ added: number; 
   return prisma.$transaction(async (tx) => {
     const picked = await tx.candidate.findMany({ where: { id: { in: ids }, status: "PENDING" }, include: { views: { select: { viewedAt: true } } } });
     if (!picked.length) return { added: 0, alreadyContacts: 0 };
+    // adres bywa już kontaktem, także jako jego poprzedni adres: wtedy nie powstaje drugi kontakt
+    const owned = await resolveContactIds(picked.map((c) => c.profileUrl), tx);
     const created = await tx.contact.createManyAndReturn({
-      data: picked.map((c) => ({ profileUrl: c.profileUrl, name: c.name, occupation: c.occupation, openToWork: c.openToWork, source: c.source })),
+      data: picked.filter((c) => !owned.has(c.profileUrl)).map((c) => ({ profileUrl: c.profileUrl, name: c.name, occupation: c.occupation, openToWork: c.openToWork, source: c.source })),
       skipDuplicates: true, // adres mógł w międzyczasie stać się kontaktem
       select: { id: true, name: true, profileUrl: true },
     });
@@ -203,9 +213,12 @@ export async function acceptCandidates(ids: string[]): Promise<{ added: number; 
     const createdUrls = new Set(created.map((c) => c.profileUrl));
     const skipped = picked.filter((c) => !createdUrls.has(c.profileUrl));
     if (skipped.length) {
-      const owners = await tx.contact.findMany({ where: { profileUrl: { in: skipped.map((c) => c.profileUrl) } }, select: { id: true, name: true, profileUrl: true } });
-      for (const owner of owners) {
-        const views = await moveViewsTx(tx, owner.id, viewsByUrl.get(owner.profileUrl) ?? []);
+      const ownerIds = await resolveContactIds(skipped.map((c) => c.profileUrl), tx);
+      const owners = new Map((await tx.contact.findMany({ where: { id: { in: [...ownerIds.values()] } }, select: { id: true, name: true } })).map((c) => [c.id, c]));
+      for (const c of skipped) {
+        const owner = owners.get(ownerIds.get(c.profileUrl) ?? "");
+        if (!owner) continue;
+        const views = await moveViewsTx(tx, owner.id, viewsByUrl.get(c.profileUrl) ?? []);
         if (views) await logActivity({ source: "UI", action: "inbox.absorbed", contactId: owner.id, summary: `Poczekalnia: ${owner.name} był(a) już kontaktem, przeniesione wyświetlenia: ${views}` }, tx);
       }
     }
