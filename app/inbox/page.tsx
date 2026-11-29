@@ -104,7 +104,7 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
       {sp.brak && <Alert variant="destructive"><AlertDescription>Nic nie zaznaczono.</AlertDescription></Alert>}
 
       <p className="text-sm text-muted-foreground">
-        Osoby z importów (People you may know, lista oglądających profil) czekają tu na Twoją decyzję: dodaj te, którymi chcesz się zająć (powstanie kontakt „Zebrany”), resztę odrzuć.
+        Osoby z importów z rozszerzenia (People you may know, More profiles, lista oglądających, strona profilu) czekają tu na Twoją decyzję: dodaj te, którymi chcesz się zająć (powstanie kontakt „Zebrany”), resztę odrzuć.
         Kontaktów, które już są w bazie, poczekalnia nie dotyczy.
       </p>
 
@@ -197,6 +197,7 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
                       {c._count.views > 0 && <Badge variant="outline">Oglądał profil: {c._count.views}×</Badge>}
                     </span>
                     <span className="block break-words text-muted-foreground">{c.occupation ?? "—"}</span>
+                    {c.location && <span className="block break-words text-xs text-muted-foreground">{c.location}</span>}
                   </span>
                   <span className="shrink-0 text-right text-xs tabular-nums text-muted-foreground">
                     <span className="block">Pierwszy raz: {dateFmt.format(c.firstSeenAt)}</span>

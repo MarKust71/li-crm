@@ -21,18 +21,19 @@ export async function moveViewsTx(tx: Tx, contactId: string, views: { viewedAt: 
 }
 
 /**
- * Wpis w poczekalni okazał się tą samą osobą co kontakt: wyświetlenia przechodzą na kontakt, puste „Zajęcie” jest uzupełniane,
+ * Wpis w poczekalni okazał się tą samą osobą co kontakt: wyświetlenia przechodzą na kontakt, puste „Zajęcie” i „Lokalizacja” są uzupełniane,
  * „Open to work” tylko włączane (false w poczekalni może znaczyć „nie odczytano”). Wpis znika.
  * null = wpisu już nie ma (podwójne kliknięcie, równoległy import).
  */
 export async function absorbCandidateTx(tx: Tx, contactId: string, candidateId: string): Promise<{ views: number; filled: string[] } | null> {
-  const candidate = await tx.candidate.findUnique({ where: { id: candidateId }, select: { occupation: true, openToWork: true, views: { select: { viewedAt: true } } } });
+  const candidate = await tx.candidate.findUnique({ where: { id: candidateId }, select: { occupation: true, location: true, openToWork: true, views: { select: { viewedAt: true } } } });
   if (!candidate) return null;
   if ((await tx.candidate.deleteMany({ where: { id: candidateId } })).count === 0) return null;
-  const contact = await tx.contact.findUniqueOrThrow({ where: { id: contactId }, select: { occupation: true, openToWork: true } });
+  const contact = await tx.contact.findUniqueOrThrow({ where: { id: contactId }, select: { occupation: true, location: true, openToWork: true } });
   const occupation = cleanOccupation(candidate.occupation);
   const data: Prisma.ContactUpdateInput = {};
   if (occupation && !cleanOccupation(contact.occupation)) data.occupation = occupation;
+  if (candidate.location?.trim() && !contact.location?.trim()) data.location = candidate.location;
   if (candidate.openToWork && !contact.openToWork) data.openToWork = true;
   const filled = Object.keys(data);
   if (filled.length) await tx.contact.update({ where: { id: contactId }, data });

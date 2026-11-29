@@ -7,12 +7,12 @@ import { cleanOccupation } from "./contacts";
 import { groupByNameKey, nameKey } from "./duplicate-names";
 import { prisma } from "./prisma";
 
-// Poczekalnia (tabela Candidate): osoby z masowych importów („People you may know”), które jeszcze nie są kontaktami.
+// Poczekalnia (tabela Candidate): osoby z importów z rozszerzenia (masowych i ze strony profilu), które jeszcze nie są kontaktami.
 // Użytkownik wybiera, kogo dodać (powstaje Contact „Zebrany”), a kogo odrzucić (wiersz zostaje jako REJECTED, żeby import jej nie przywracał).
 
 export const CANDIDATE_PAGE_SIZE = 100;
 
-export const CANDIDATE_SOURCES: Source[] = ["PYMK", "MORE_PROFILES", "VIEWERS"];
+export const CANDIDATE_SOURCES: Source[] = ["PYMK", "MORE_PROFILES", "VIEWERS", "PROFILE"];
 
 export type CandidateFilters = { status: CandidateStatus; q: string; otw: boolean; source: Source | ""; page: number };
 
@@ -62,27 +62,30 @@ export async function candidateCounts(): Promise<{ pending: number; rejected: nu
 
 export const countPendingCandidates = () => prisma.candidate.count({ where: { status: "PENDING" } });
 
-export type CandidateInput = { profileUrl: string; name: string; occupation: string | null; openToWork: boolean | null; source?: Source };
+export type CandidateInput = { profileUrl: string; name: string; occupation: string | null; location?: string | null; openToWork: boolean | null; source?: Source };
 
 /**
  * Zapis osób z importu do poczekalni (zbiorczo). Nowa → PENDING; już czekająca lub odrzucona → odświeżamy „ostatnio widziana”, licznik,
- * puste „Zajęcie” i aktualny „Open to work” (brak odczytu = bez zmiany). Status odrzuconej zostaje, więc import jej nie przywraca.
+ * puste „Zajęcie” i „Lokalizację” oraz aktualny „Open to work” (brak odczytu = bez zmiany). Źródło zostaje pierwotne.
+ * Status odrzuconej zostaje, więc import jej nie przywraca; wyjątkiem jest `reviveRejected` (ręczne zebranie profilu: wraca do oczekujących).
+ * `pending` i `rejected` liczą stan sprzed tego zapisu.
  */
 export async function upsertCandidates(
   people: CandidateInput[],
   now = new Date(),
+  { reviveRejected = false }: { reviveRejected?: boolean } = {},
 ): Promise<{ created: { name: string; profileUrl: string; openToWork: boolean }[]; pending: number; rejected: number; ids: Map<string, string> }> {
   const ids = new Map<string, string>();
   if (!people.length) return { created: [], pending: 0, rejected: 0, ids };
   const existing = new Map(
-    (await prisma.candidate.findMany({ where: { profileUrl: { in: people.map((p) => p.profileUrl) } }, select: { id: true, profileUrl: true, occupation: true, openToWork: true, status: true } })).map((c) => [c.profileUrl, c]),
+    (await prisma.candidate.findMany({ where: { profileUrl: { in: people.map((p) => p.profileUrl) } }, select: { id: true, profileUrl: true, occupation: true, location: true, openToWork: true, status: true } })).map((c) => [c.profileUrl, c]),
   );
 
   const fresh = people.filter((p) => !existing.has(p.profileUrl));
   const created: { name: string; profileUrl: string; openToWork: boolean }[] = [];
   if (fresh.length) {
     const rows = await prisma.candidate.createManyAndReturn({
-      data: fresh.map((p) => ({ profileUrl: p.profileUrl, name: p.name, occupation: p.occupation, openToWork: p.openToWork === true, source: p.source ?? "PYMK", firstSeenAt: now, lastSeenAt: now })),
+      data: fresh.map((p) => ({ profileUrl: p.profileUrl, name: p.name, occupation: p.occupation, location: p.location ?? null, openToWork: p.openToWork === true, source: p.source ?? "PYMK", firstSeenAt: now, lastSeenAt: now })),
       skipDuplicates: true, // równoległe ponowienie tego samego żądania
       select: { id: true, profileUrl: true, name: true, openToWork: true },
     });
@@ -107,7 +110,9 @@ export async function upsertCandidates(
             lastSeenAt: now,
             seenCount: { increment: 1 },
             ...(p.occupation && !cleanOccupation(c.occupation) ? { occupation: p.occupation } : {}),
+            ...(p.location && !c.location?.trim() ? { location: p.location } : {}),
             ...(p.openToWork !== null && p.openToWork !== c.openToWork ? { openToWork: p.openToWork } : {}),
+            ...(reviveRejected && c.status === "REJECTED" ? { status: "PENDING" as const } : {}),
           },
         });
       }),
@@ -192,7 +197,7 @@ export async function mergeCandidateIntoContact(candidateId: string, contactId: 
   }
 }
 
-/** „Dodaj zaznaczone”: z czekających powstają kontakty „Zebrany” (`source = PYMK`), wpisy znikają z poczekalni. Zwraca liczby. */
+/** „Dodaj zaznaczone”: z czekających powstają kontakty „Zebrany” (`source` jak we wpisie), wpisy znikają z poczekalni. Zwraca liczby. */
 export async function acceptCandidates(ids: string[]): Promise<{ added: number; alreadyContacts: number }> {
   if (!ids.length) return { added: 0, alreadyContacts: 0 };
   return prisma.$transaction(async (tx) => {
@@ -201,7 +206,7 @@ export async function acceptCandidates(ids: string[]): Promise<{ added: number; 
     // adres bywa już kontaktem, także jako jego poprzedni adres: wtedy nie powstaje drugi kontakt
     const owned = await resolveContactIds(picked.map((c) => c.profileUrl), tx);
     const created = await tx.contact.createManyAndReturn({
-      data: picked.filter((c) => !owned.has(c.profileUrl)).map((c) => ({ profileUrl: c.profileUrl, name: c.name, occupation: c.occupation, openToWork: c.openToWork, source: c.source })),
+      data: picked.filter((c) => !owned.has(c.profileUrl)).map((c) => ({ profileUrl: c.profileUrl, name: c.name, occupation: c.occupation, location: c.location, openToWork: c.openToWork, source: c.source })),
       skipDuplicates: true, // adres mógł w międzyczasie stać się kontaktem
       select: { id: true, name: true, profileUrl: true },
     });

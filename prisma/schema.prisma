@@ -115,6 +115,7 @@ model Candidate {
   profileUrl  String          @unique // znormalizowany, jak Contact.profileUrl
   name        String
   occupation  String?
+  location    String?         // tylko ze strony profilu (content6.js)
   openToWork  Boolean         @default(false)
   source      Source          @default(PYMK)
   status      CandidateStatus @default(PENDING)
