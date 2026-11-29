@@ -483,7 +483,7 @@ async function ContactCard({ params, searchParams }: Props) {
               <div className={field}>
                 <Label htmlFor="next-message">Treść wiadomości (opcjonalnie)</Label>
                 {isSuggestedStep(steps[0]) ? (
-                  <StepMessageField key={steps[0]} step={steps[0]} salutation={contact.salutation} />
+                  <StepMessageField key={steps[0]} step={steps[0]} salutation={contact.salutation} direction={contact.direction} />
                 ) : (
                   <Textarea id="next-message" name="message" rows={3} maxLength={5000} />
                 )}
