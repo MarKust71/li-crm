@@ -46,6 +46,8 @@ Schemat bazy: `prisma/schema.prisma`.
 - Kierunek (`Contact.direction`) wynika ze zdarzeń zaproszeń (`computeDirection` w `lib/stage.ts`, liczony razem z etapem): „Zaproszenie otrzymane”
   bez ważnego (niewycofanego) `INVITE_SENT` ustawia „Zaprosili mnie”; usunięcie ostatniego `INVITE_RECEIVED` przywraca „Ja zapraszam”. Innych kierunków
   nie rusza (kontakty z arkuszy bywają `INBOUND` bez zdarzenia). Zmiana: wpis `contact.direction_changed`. Przy etapie „Zebrany” są oba przyciski zaproszenia.
+  Od kierunku zależy też podpowiedź przy „Podziękowanie wysłane” (`thanksMessage`, `lib/invite-message.ts`): dla „Zaprosili mnie” „Dziękuję za zaproszenie”.
+  Nietknięta podpowiedź zapisuje się tylko przy kroku, dla którego powstała (pola `suggestedFor`/`suggestionUntouched` w `addEventAction`).
 - Decyzja zamyka kontakt: dodanie `DECISION_YES` / `DECISION_NO` (w `addEventTx`, więc z UI i z kalendarza) archiwizuje kontakt z powodem
   `DECISION_MADE` ("Decyzja podjęta") i anuluje jego otwarte przypomnienia (`setArchivedTx`, wpis `contact.archived` z `auto: true`).
   Już zarchiwizowany zostaje przy swoim powodzie i dacie. Usunięcie zdarzenia decyzji NIE przywraca kontaktu (robi się to ręcznie).
