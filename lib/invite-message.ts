@@ -1,3 +1,5 @@
+import type { Direction } from "@prisma/client";
+
 // Podpowiadane treści wiadomości dla kroków "Zaproszenie wysłane" i "Podziękowanie wysłane". Czyste funkcje, używane na serwerze
 // i w przeglądarce (podgląd na żywo przy edycji pola Zwrot).
 
@@ -19,11 +21,13 @@ export function inviteMessage(salutation: string | null | undefined): string {
 /**
  * Podziękowanie po przyjęciu zaproszenia (krok "Podziękowanie wysłane"; samo "Zaproszenie zaakceptowane" nie ma treści):
  * "Dziękuję za przyjęcie zaproszenia[, <Zwrot>] 🙂 Bardzo się cieszę, że mogę Panią poznać 🙂 Marek" (forma męska ze zwrotem "Pan…/Panie…").
+ * Przy kierunku "Zaprosili mnie" (INBOUND) początek to "Dziękuję za zaproszenie".
  */
-export function thanksMessage(salutation: string | null | undefined): string {
+export function thanksMessage(salutation: string | null | undefined, direction: Direction): string {
   const s = salutation?.trim() ?? "";
   const acc = s && isMale(s) ? "Pana" : "Panią";
-  return `Dziękuję za przyjęcie zaproszenia${s ? `, ${s}` : ""} 🙂 Bardzo się cieszę, że mogę ${acc} poznać 🙂 Marek`;
+  const thanks = direction === "INBOUND" ? "Dziękuję za zaproszenie" : "Dziękuję za przyjęcie zaproszenia";
+  return `${thanks}${s ? `, ${s}` : ""} 🙂 Bardzo się cieszę, że mogę ${acc} poznać 🙂 Marek`;
 }
 
 /** Kroki, dla których podpowiadamy treść wiadomości. */
@@ -31,8 +35,8 @@ export type SuggestedStep = "INVITE_SENT" | "THANKS_SENT";
 
 export const isSuggestedStep = (t: string | undefined): t is SuggestedStep => t === "INVITE_SENT" || t === "THANKS_SENT";
 
-export function suggestedMessage(step: SuggestedStep, salutation: string | null | undefined): string {
-  return step === "INVITE_SENT" ? inviteMessage(salutation) : thanksMessage(salutation);
+export function suggestedMessage(step: SuggestedStep, salutation: string | null | undefined, direction: Direction): string {
+  return step === "INVITE_SENT" ? inviteMessage(salutation) : thanksMessage(salutation, direction);
 }
 
 // ───────── Treści przypomnień po "Zapytano o otwartość na rozmowę" (tworzone automatycznie, patrz lib/reminders.ts) ─────────

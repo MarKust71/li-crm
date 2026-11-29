@@ -1,20 +1,31 @@
-import type { ArchiveReason, EventType, Prisma } from "@prisma/client";
+import type { ArchiveReason, Direction, EventType, Prisma } from "@prisma/client";
 import { contactName, logActivity } from "./activity-log";
 import { changeProfileUrlTx, urlOwnerId } from "./contact-urls";
 import { absorbCandidateTx, absorbText } from "./candidate-absorb";
 import { acceptDelaySuffix } from "./accept-delay";
-import { EVENT_LABEL } from "./labels";
+import { DIRECTION_LABEL, EVENT_LABEL } from "./labels";
 import { prisma } from "./prisma";
 import { scheduleBomDraft, scheduleBomDraftsForContact } from "./bom-draft";
 import { applyEventAutomations, cancelFollowUps, syncStaleInviteTx } from "./reminders";
 import { MEETING_TYPES, OUTCOME_TYPES } from "./meeting-sync-core";
-import { computeStage } from "./stage";
+import { computeDirection, computeStage } from "./stage";
 
 // Jedyne miejsce zapisu zdarzeń: każde dodanie/usunięcie przelicza Contact.stage (CLAUDE.md).
 
-async function recomputeStage(tx: Prisma.TransactionClient, contactId: string) {
+/** Etap i kierunek po zmianie historii. Zwraca nowy kierunek, gdy się zmienił. */
+async function recomputeStage(tx: Prisma.TransactionClient, contactId: string, changed: { type: EventType; deleted?: boolean }): Promise<Direction | null> {
   const events = await tx.contactEvent.findMany({ where: { contactId }, select: { type: true, occurredAt: true, createdAt: true } });
-  await tx.contact.update({ where: { id: contactId }, data: { stage: computeStage(events) } });
+  const { direction: before } = await tx.contact.findUniqueOrThrow({ where: { id: contactId }, select: { direction: true } });
+  const direction = computeDirection(before, events, changed);
+  await tx.contact.update({ where: { id: contactId }, data: { stage: computeStage(events), direction } });
+  return direction === before ? null : direction;
+}
+
+async function logDirection(tx: Prisma.TransactionClient, contactId: string, direction: Direction, source: "UI" | "SYNC") {
+  await logActivity(
+    { source, action: "contact.direction_changed", contactId, summary: `Kierunek: „${DIRECTION_LABEL[direction]}”: ${await contactName(contactId, tx)}`, details: { to: direction } },
+    tx,
+  );
 }
 
 export type EventResult = { ok: true } | { ok: false; error: "no-bom" | "no-schedule" };
@@ -87,7 +98,7 @@ export async function addEventTx(
       ...(data.sync ? { ...data.sync, syncState: "SYNCED" as const } : {}),
     },
   });
-  await recomputeStage(tx, contactId);
+  const direction = await recomputeStage(tx, contactId, { type: data.type });
   await applyEventAutomations(tx, contactId, data.type, data.occurredAt, { skipFollowUps: opts.skipFollowUps });
   // Decyzja (tak/nie) zamyka sprawę, a "Nie chce rozmawiać" kończy rozmowy: kontakt trafia do archiwum, a otwarte
   // przypomnienia tracą sens. Już zarchiwizowany zostaje przy swoim powodzie i dacie.
@@ -112,6 +123,7 @@ export async function addEventTx(
     },
     tx,
   );
+  if (!opts.skipLog && direction) await logDirection(tx, contactId, direction, opts.fromCalendar ? "SYNC" : "UI");
   if (!opts.fromCalendar && affectsMeetings(data.type)) await markMeetingsPending(tx, contactId);
   if (data.type === "BOM_SCHEDULED") scheduleBomDraft(created.id); // po zatwierdzeniu transakcji
   return { ok: true };
@@ -155,7 +167,7 @@ export async function deleteContactEvent(eventId: string): Promise<DeleteResult>
         update: { syncState: "PENDING", syncAttempts: 0, syncError: null },
       });
     }
-    await recomputeStage(tx, event.contactId);
+    const direction = await recomputeStage(tx, event.contactId, { type: event.type, deleted: true });
     // usunięto jedyne pytanie o rozmowę → jego automatyczne przypomnienia tracą sens
     if (event.type === "ASKED_OPEN" && (await tx.contactEvent.count({ where: { contactId: event.contactId, type: "ASKED_OPEN" } })) === 0) await cancelFollowUps(tx, event.contactId);
     await syncStaleInviteTx(tx, event.contactId, { create: false });
@@ -169,6 +181,7 @@ export async function deleteContactEvent(eventId: string): Promise<DeleteResult>
       { source: "UI", action: "event.deleted", contactId: event.contactId, summary: `Usunięto zdarzenie „${EVENT_LABEL[event.type]}"${delay}: ${await contactName(event.contactId, tx)}`, details: { type: event.type, occurredAt: event.occurredAt.toISOString() } },
       tx,
     );
+    if (direction) await logDirection(tx, event.contactId, direction, "UI");
     if (affectsMeetings(event.type)) await markMeetingsPending(tx, event.contactId);
     return { ok: true, contactId: event.contactId } as const;
   });

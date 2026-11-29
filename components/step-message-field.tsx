@@ -1,5 +1,6 @@
 "use client";
 
+import type { Direction } from "@prisma/client";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,11 +16,13 @@ const salutationInput = () =>
 export function StepMessageField({
   step,
   salutation,
+  direction,
 }: {
   step: SuggestedStep;
   salutation: string | null;
+  direction: Direction;
 }) {
-  const suggestion = suggestedMessage(step, salutation);
+  const suggestion = suggestedMessage(step, salutation, direction);
   const [text, setText] = useState(suggestion);
   const [seen, setSeen] = useState(suggestion);
   const [edited, setEdited] = useState(false);
@@ -35,11 +38,11 @@ export function StepMessageField({
     const el = salutationInput();
     if (!el) return;
     const onInput = () => {
-      if (!edited) setText(suggestedMessage(step, el.value));
+      if (!edited) setText(suggestedMessage(step, el.value, direction));
     };
     el.addEventListener("input", onInput);
     return () => el.removeEventListener("input", onInput);
-  }, [edited, step]);
+  }, [edited, step, direction]);
 
   // znacznik "skopiowano" znika sam po chwili
   useEffect(() => {
@@ -84,7 +87,7 @@ export function StepMessageField({
           setEdited(
             v !== "" &&
               v !==
-                suggestedMessage(step, salutationInput()?.value ?? salutation),
+                suggestedMessage(step, salutationInput()?.value ?? salutation, direction),
           );
         }}
       />

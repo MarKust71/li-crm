@@ -96,6 +96,7 @@ const COMMON_NEXT: Partial<Record<Stage, EventType[]>> = {
 };
 
 export function nextSteps(stage: Stage, direction: Direction): EventType[] {
-  if (stage === "CAPTURED") return [direction === "INBOUND" ? "INVITE_RECEIVED" : "INVITE_SENT"];
+  // oba kierunki: „Zaproszenie otrzymane” ustawia „Zaprosili mnie”; pierwszy przycisk wg obecnego kierunku
+  if (stage === "CAPTURED") return direction === "INBOUND" ? ["INVITE_RECEIVED", "INVITE_SENT"] : ["INVITE_SENT", "INVITE_RECEIVED"];
   return COMMON_NEXT[stage] ?? [];
 }

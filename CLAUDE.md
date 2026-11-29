@@ -43,6 +43,9 @@ Schemat bazy: `prisma/schema.prisma`.
   przez `/api/sync/*` z nagłówkiem `x-api-key`). Logika jest w aplikacji: czyste funkcje w `lib/calendar-sync-core.ts` i
   `lib/meeting-sync-core.ts`, baza w `lib/calendar-sync.ts`. Tryb (minuty / `0` ręcznie / `-1` wyłączona) ustawia się w "Ustawienia".
   Każda zmiana przypomnienia i spotkania oznacza wiersz `syncState = PENDING`; nowe operacje na kalendarzu dopisuj tak samo.
+- Kierunek (`Contact.direction`) wynika ze zdarzeń zaproszeń (`computeDirection` w `lib/stage.ts`, liczony razem z etapem): „Zaproszenie otrzymane”
+  bez ważnego (niewycofanego) `INVITE_SENT` ustawia „Zaprosili mnie”; usunięcie ostatniego `INVITE_RECEIVED` przywraca „Ja zapraszam”. Innych kierunków
+  nie rusza (kontakty z arkuszy bywają `INBOUND` bez zdarzenia). Zmiana: wpis `contact.direction_changed`. Przy etapie „Zebrany” są oba przyciski zaproszenia.
 - Decyzja zamyka kontakt: dodanie `DECISION_YES` / `DECISION_NO` (w `addEventTx`, więc z UI i z kalendarza) archiwizuje kontakt z powodem
   `DECISION_MADE` ("Decyzja podjęta") i anuluje jego otwarte przypomnienia (`setArchivedTx`, wpis `contact.archived` z `auto: true`).
   Już zarchiwizowany zostaje przy swoim powodzie i dacie. Usunięcie zdarzenia decyzji NIE przywraca kontaktu (robi się to ręcznie).
