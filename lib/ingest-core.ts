@@ -193,7 +193,8 @@ export function parseProfilePayload(body: unknown): { ok: true; item: ProfileInp
 }
 
 export type ProfileReport = {
-  outcome: "created" | "updated" | "unchanged" | "skipped-url" | "skipped-name";
+  /** queued / already-queued / revived = osoba nie jest kontaktem i czeka w poczekalni (revived: była odrzucona) */
+  outcome: "queued" | "already-queued" | "revived" | "updated" | "unchanged" | "skipped-url" | "skipped-name";
   name: string;
   profileUrl: string | null;
   /** nazwy pól uzupełnionych / zmienionych w istniejącym kontakcie (location, occupation, openToWork) */
@@ -212,13 +213,16 @@ export function profileReportText(r: ProfileReport): string {
   const lines = ["👤 <b>li-crm: dane profilu</b>"];
   if (r.outcome === "skipped-url") lines.push(`Pominięto: brak poprawnego adresu profilu (${r.name})`);
   else if (r.outcome === "skipped-name") lines.push(`Pominięto: imię niezgodne z adresem profilu`, who);
-  else if (r.outcome === "created") lines.push(`Nowy kontakt: ${who}`);
+  else if (r.outcome === "queued") lines.push(`Do poczekalni: ${who}`);
+  else if (r.outcome === "already-queued") lines.push(`Już w poczekalni: ${who}`);
+  else if (r.outcome === "revived") lines.push(`Wróciła do poczekalni (wcześniej odrzucona): ${who}`);
   else if (r.outcome === "updated") lines.push(`Zaktualizowano: ${who}`, `Zmieniono: ${r.filled.map((f) => FIELD_PL[f] ?? f).join(", ")}`);
   else lines.push(`Bez zmian: ${who}`);
   if (r.otwChanged === "off") lines.push("Open to work: wyłączono (status zniknął z profilu)");
   else if (r.openToWork) lines.push(r.otwChanged === "on" ? "🟢 Open to work: włączono" : "🟢 Open to work");
   if (r.archived) lines.push("Kontakt jest zarchiwizowany");
-  lines.push("", link("Kontakty", `${SITE}/contacts`));
+  const inQueue = r.outcome === "queued" || r.outcome === "already-queued" || r.outcome === "revived";
+  lines.push("", inQueue ? link("Poczekalnia", `${SITE}/inbox?${new URLSearchParams({ q: r.name.slice(0, 100) })}`) : link("Kontakty", `${SITE}/contacts`));
   return lines.join("\n").slice(0, 3900);
 }
 

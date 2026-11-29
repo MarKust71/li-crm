@@ -236,10 +236,12 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
 }
 
 /**
- * Przyjęcie danych ze strony profilu (content6.js, przez n8n). Nowa osoba (z pewnym imieniem) → kontakt „Zebrany”, `source = PROFILE`.
+ * Przyjęcie danych ze strony profilu (content6.js, przez n8n). Nowa osoba (z pewnym imieniem) NIE zakłada kontaktu: trafia do poczekalni
+ * (`source = PROFILE`; już czekająca zachowuje swoje źródło). Odrzucona wcześniej wraca do oczekujących, bo zebranie profilu to świadoma decyzja.
  * Znany kontakt: uzupełniamy puste „Lokalizację” i „Zajęcie” (niepustych nie nadpisujemy), a „Open to work” ustawiamy wg odczytu
  * (true/false z rozszerzenia; brak pola = nie odczytywano, bez zmiany). Zarchiwizowany zostaje zarchiwizowany.
- * Bez zdarzeń, więc etap się nie zmienia. Ponowienie tego samego żądania jest bezpieczne (unikalny adres, wypełniamy tylko braki).
+ * Bez zdarzeń, więc etap się nie zmienia. Ponowienie tego samego żądania jest bezpieczne (unikalny adres, wypełniamy tylko braki;
+ * rośnie jedynie licznik zebrań w poczekalni).
  */
 export async function ingestProfile(item: ProfileInput): Promise<{ report: ProfileReport; message: string }> {
   const profileUrl = normalizeProfileUrl(item.profileUrl);
@@ -264,14 +266,16 @@ export async function ingestProfile(item: ProfileInput): Promise<{ report: Profi
       } else if (!nameMatchesProfile(item.name, profileUrl)) {
         report = { ...base, outcome: "skipped-name" };
       } else {
-        const created = await prisma.contact.createManyAndReturn({
-          data: [{ profileUrl, name: item.name, location: item.location, occupation, openToWork: item.openToWork === true, source: "PROFILE" as const }],
-          skipDuplicates: true,
-          select: { id: true, name: true },
-        });
-        report = { ...base, outcome: created.length ? "created" : "unchanged" };
-        await dropCandidates([profileUrl]);
-        if (created.length) await logActivity({ source: "SYNC", action: "contact.created", contactId: created[0].id, summary: `Nowy kontakt ze strony profilu: ${created[0].name}` });
+        const queue = await upsertCandidates(
+          [{ profileUrl, name: item.name, location: item.location, occupation, openToWork: item.openToWork, source: "PROFILE" }],
+          new Date(),
+          { reviveRejected: true },
+        );
+        const outcome = queue.created.length ? "queued" : queue.rejected ? "revived" : "already-queued";
+        report = { ...base, outcome };
+        if (outcome !== "already-queued") {
+          await logActivity({ source: "SYNC", action: "ingest.candidate_queued", summary: `Dane profilu: ${item.name}, ${outcome === "revived" ? "wcześniej odrzucona, wróciła do poczekalni" : "nowa osoba w poczekalni"}` });
+        }
       }
     } catch (e) {
       await logActivity({ source: "SYNC", action: "ingest.profile", level: "ERROR", summary: `Dane profilu: błąd przetwarzania (${e instanceof Error ? e.message.slice(0, 200) : "nieznany"})` });
