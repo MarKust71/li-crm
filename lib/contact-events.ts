@@ -1,5 +1,6 @@
 import type { ArchiveReason, EventType, Prisma } from "@prisma/client";
 import { contactName, logActivity } from "./activity-log";
+import { changeProfileUrlTx, urlOwnerId } from "./contact-urls";
 import { absorbCandidateTx, absorbText } from "./candidate-absorb";
 import { acceptDelaySuffix } from "./accept-delay";
 import { EVENT_LABEL } from "./labels";
@@ -241,18 +242,26 @@ export async function updateContactDetails(
   await prisma.$transaction(async (tx) => {
     const before = await tx.contact.findUnique({ where: { id: contactId }, select: { name: true, profileUrl: true, occupation: true, location: true, threadUrl: true, salutation: true, email: true, phone: true, info: true } });
     const { name, profileUrl, ...rest } = data;
-    await tx.contact.update({ where: { id: contactId }, data: { ...rest, ...(name ? { name } : {}), ...(profileUrl ? { profileUrl } : {}) } });
-    // wpis w poczekalni pod aktualnym adresem kontaktu (np. po poprawieniu zmienionego adresu) to ta sama osoba: przejmujemy jego dane
-    const url = profileUrl || before?.profileUrl;
-    const queued = url ? await tx.candidate.findUnique({ where: { profileUrl: url }, select: { id: true } }) : null;
-    const absorbed = queued ? await absorbCandidateTx(tx, contactId, queued.id) : null;
-    if (absorbed) await logActivity({ source: "UI", action: "inbox.absorbed", contactId, summary: `Poczekalnia: dane przeszły na kontakt ${name || before?.name || ""} (${absorbText(absorbed)})`, details: { views: absorbed.views, filled: absorbed.filled } }, tx);
+    await tx.contact.update({ where: { id: contactId }, data: { ...rest, ...(name ? { name } : {}) } });
+    // nowy adres: stary zostaje zapamiętany, żeby importy podające go nadal trafiały do tego kontaktu
+    if (profileUrl && before && profileUrl !== before.profileUrl) {
+      // wywołujący sprawdza to wcześniej i pokazuje komunikat; tu tylko ostatnia zapora przed dwoma właścicielami adresu
+      if (await urlOwnerId(profileUrl, contactId, tx)) throw new Error("Adres profilu ma już inny kontakt");
+      await changeProfileUrlTx(tx, contactId, before.profileUrl, profileUrl);
+    }
+    // wpisy w poczekalni pod adresami kontaktu (aktualnym i poprzednimi) to ta sama osoba: przejmujemy ich dane
+    const own = await tx.contact.findUnique({ where: { id: contactId }, select: { profileUrl: true, previousUrls: { select: { profileUrl: true } } } });
+    const queued = own ? await tx.candidate.findMany({ where: { profileUrl: { in: [own.profileUrl, ...own.previousUrls.map((p) => p.profileUrl)] } }, select: { id: true } }) : [];
+    for (const q of queued) {
+      const absorbed = await absorbCandidateTx(tx, contactId, q.id);
+      if (absorbed) await logActivity({ source: "UI", action: "inbox.absorbed", contactId, summary: `Poczekalnia: dane przeszły na kontakt ${name || before?.name || ""} (${absorbText(absorbed)})`, details: { views: absorbed.views, filled: absorbed.filled } }, tx);
+    }
     // w logu tylko nazwy zmienionych pól (e-mail i telefon to dane osobowe)
     const changed: string[] = (["occupation", "location", "threadUrl", "salutation", "email", "phone", "info"] as const).filter((k) => (before?.[k] ?? null) !== rest[k]);
     if (profileUrl && profileUrl !== before?.profileUrl) changed.unshift("profileUrl");
     if (name && name !== before?.name) changed.unshift("name");
     if (changed.length) {
-      await logActivity({ source: "UI", action: "contact.updated", contactId, summary: `Zmieniono dane kontaktu ${before?.name ?? ""}: ${changed.join(", ")}`, details: { fields: changed } }, tx);
+      await logActivity({ source: "UI", action: "contact.updated", contactId, summary: `Zmieniono dane kontaktu ${before?.name ?? ""}: ${changed.join(", ")}`, details: { fields: changed, ...(changed.includes("profileUrl") ? { from: before?.profileUrl ?? null, to: profileUrl ?? null } : {}) } }, tx);
     }
     // pola widoczne w opisie wydarzenia w kalendarzu → odśwież wydarzenia kontaktu
     if (changed.some((k) => ["name", "profileUrl", "threadUrl", "email", "phone"].includes(k))) {

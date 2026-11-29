@@ -130,7 +130,13 @@ function buildWhere(f: ContactFilters, dups: Map<string, string> | null, stale: 
   ] as const) {
     const groups = parseSearch(text);
     if (!groups.length) continue;
-    const term = (t: string): Prisma.ContactWhereInput => ({ OR: fields.map((k) => ({ [k]: { contains: t, mode: "insensitive" } })) });
+    const term = (t: string): Prisma.ContactWhereInput => ({
+      OR: fields.flatMap((k): Prisma.ContactWhereInput[] => [
+        { [k]: { contains: t, mode: "insensitive" } },
+        // szukanie po adresie obejmuje też poprzednie adresy profilu
+        ...(k === "profileUrl" ? [{ previousUrls: { some: { profileUrl: { contains: t, mode: "insensitive" as const } } } }] : []),
+      ]),
+    });
     and.push({ OR: groups.map((g) => ({ AND: g.map(term) })) });
   }
   if (f.stage) and.push({ stage: f.stage });
@@ -396,6 +402,7 @@ export async function getContact(id: string) {
     where: { id },
     include: {
       tags: { select: { tag: { select: { name: true } } } },
+      previousUrls: { select: { id: true, profileUrl: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
       events: { orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }] },
     },
   });

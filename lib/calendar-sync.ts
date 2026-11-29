@@ -5,6 +5,7 @@ import { extractEmail, extractPhone, extractProfileUrl, eventStartToDue, parseTi
 import { scheduleBomDraft } from "./bom-draft";
 import { addEventTx } from "./contact-events";
 import { parseDateInput, todayWarsaw, warsawDateOf } from "./dates";
+import { resolveContactIds } from "./contact-urls";
 import { normalizeProfileUrl } from "./profile-url";
 import { KEYS, getMeetingLink, getSyncSettings, setSetting } from "./settings";
 import { ID_MARKER, decideCalendarChange, evaluateGate, planOp, type CalendarEventLite, type SyncOp } from "./calendar-sync-core";
@@ -329,7 +330,7 @@ async function discoverMeeting(
   let contactId: string | null = null;
   const raw = e.description ? extractProfileUrl(e.description) : null;
   const profileUrl = raw ? normalizeProfileUrl(raw) : null;
-  if (profileUrl) contactId = (await prisma.contact.findUnique({ where: { profileUrl }, select: { id: true } }))?.id ?? null;
+  if (profileUrl) contactId = (await resolveContactIds([profileUrl])).get(profileUrl) ?? null;
   if (!contactId) {
     const ids = (await contactsByName()).get(nameKey(p.name)) ?? [];
     if (ids.length === 1) contactId = ids[0];
@@ -370,12 +371,12 @@ async function discoverReminder(e: CalendarEventLite, sum: PullSummary, skip: (k
   const due = eventStartToDue(e.start);
   const p = parseTitle(e.summary!);
   if (!profileUrl || !due || p.skipReason) { skip(p.skipReason ?? "nowe-bez-profilu"); return; }
-  const contact = await prisma.contact.findUnique({ where: { profileUrl }, select: { id: true } });
-  if (!contact) { sum.unmatched.push(slugToName(profileUrl)); skip("nieznany-kontakt"); return; }
+  const contactId = (await resolveContactIds([profileUrl])).get(profileUrl);
+  if (!contactId) { sum.unmatched.push(slugToName(profileUrl)); skip("nieznany-kontakt"); return; }
   const title = e.summary!.replace(/^\s*[vVxX-]\s+/, "").replace(/\s+/g, " ").trim();
   await prisma.reminder.create({
     data: {
-      contactId: contact.id, kind: p.kind, dueAt: due.dueAt, allDay: due.allDay, note: p.note, status: p.status,
+      contactId, kind: p.kind, dueAt: due.dueAt, allDay: due.allDay, note: p.note, status: p.status,
       doneAt: p.status === "DONE" ? new Date() : null, source: "IMPORT", googleEventId: e.id, googleCalendarId: CALENDAR_ID,
       calendarTitle: title, syncState: "SYNCED", calendarUpdatedAt: e.updated ? new Date(e.updated) : null,
     },

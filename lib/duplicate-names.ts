@@ -41,3 +41,24 @@ export function duplicateNameIds(rows: { id: string; name: string; archived: boo
   }
   return out;
 }
+
+const TITLES = new Set(["mgr", "inz", "dr", "prof", "lic", "hab"]);
+
+const words = (name: string): string[] => (nameKey(name)?.split(" ") ?? []).filter((w) => !TITLES.has(w));
+
+const contains = (long: string[], short: string[]) => long.some((_, i) => short.every((w, j) => long[i + j] === w));
+
+/**
+ * Luźniejsze porównanie, tylko do ostrzeżenia w imporcie (nie do filtra ani do „To ta sama osoba”): pomija tytuły przed nazwiskiem
+ * i łapie dopiski bez przecinka („Jan Kowalski Księgowość”): jedna nazwa zawiera się w drugiej albo dwa pierwsze wyrazy są te same.
+ */
+export function similarNames<T extends { name: string }>(rows: T[], name: string): T[] {
+  const a = words(name);
+  if (a.length < 2) return [];
+  return rows.filter((r) => {
+    const b = words(r.name);
+    if (b.length < 2) return false;
+    if (a[0] === b[0] && a[1] === b[1]) return true;
+    return a.length <= b.length ? contains(b, a) : contains(a, b);
+  });
+}

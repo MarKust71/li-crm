@@ -82,9 +82,23 @@ model Contact {
   tags     ContactTag[]
   captures Capture[]
   reminders Reminder[]
+  previousUrls ContactPreviousUrl[]
 
   @@index([stage])
   @@index([direction, stage, archived])
+}
+
+// Dawne adresy profilu kontaktu (LinkedIn pozwala zmienić adres, a źródła potrafią długo podawać stary). Importy szukają
+// kontaktu po aktualnym, potem po poprzednim adresie. Każdy adres występuje najwyżej raz, jako aktualny albo poprzedni
+// (między tabelami pilnuje tego kod: lib/contact-urls.ts).
+model ContactPreviousUrl {
+  id         String   @id @default(cuid())
+  contactId  String
+  contact    Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  profileUrl String   @unique // znormalizowany, jak Contact.profileUrl
+  createdAt  DateTime @default(now())
+
+  @@index([contactId])
 }
 
 // ───────────── Poczekalnia: osoby z masowych importów, jeszcze nie kontakty ─────────────
