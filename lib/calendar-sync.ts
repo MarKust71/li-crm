@@ -48,7 +48,7 @@ export async function getPending(): Promise<{ ops: PendingOp[]; pullCursor: stri
     where: retryable,
     orderBy: { updatedAt: "asc" },
     take: BATCH,
-    include: { contact: { select: { id: true, name: true, profileUrl: true, threadUrl: true, email: true, phone: true } } },
+    include: { contact: { select: { id: true, name: true, profileUrl: true, threadUrl: true, salutation: true, email: true, phone: true } } },
   });
   const nothingToDo: string[] = [];
   for (const r of rows) {
@@ -63,7 +63,7 @@ export async function getPending(): Promise<{ ops: PendingOp[]; pullCursor: stri
     where: { type: { in: [...MEETING_TYPES] }, scheduledAt: { not: null }, ...retryable },
     orderBy: { updatedAt: "asc" },
     take: BATCH,
-    include: { contact: { select: { id: true, name: true, profileUrl: true, threadUrl: true, email: true, phone: true } } },
+    include: { contact: { select: { id: true, name: true, profileUrl: true, threadUrl: true, salutation: true, email: true, phone: true } } },
   });
   if (meetings.length) {
     const hist = await prisma.contactEvent.findMany({

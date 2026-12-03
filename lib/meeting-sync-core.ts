@@ -67,7 +67,7 @@ export type MeetingForOp = {
   calendarTitle: string | null;
   googleEventId: string | null;
   message: string | null;
-  contact: { id: string; name: string; profileUrl: string; threadUrl?: string | null; email: string | null; phone: string | null };
+  contact: { id: string; name: string; profileUrl: string; threadUrl?: string | null; salutation?: string | null; email: string | null; phone: string | null };
 };
 
 /** `location`: domyślny link do spotkania (ustawienie „Domyślny link BOM”); `appOrigin`: adres aplikacji do linku w opisie. */
@@ -91,7 +91,7 @@ export function planMeetingOp(m: MeetingForOp, outcome: Outcome, ctx: { location
   const withDetails = {
     ...base,
     location: ctx.location ?? null,
-    description: buildDescription({ reminderId: m.id, profileUrl: m.contact.profileUrl, threadUrl: m.contact.threadUrl, crmUrl: crmContactUrl(ctx.appOrigin, m.contact.id), note: m.message, email: m.contact.email, phone: m.contact.phone }),
+    description: buildDescription({ reminderId: m.id, profileUrl: m.contact.profileUrl, threadUrl: m.contact.threadUrl, crmUrl: crmContactUrl(ctx.appOrigin, m.contact.id), salutation: m.contact.salutation, note: m.message, email: m.contact.email, phone: m.contact.phone }),
   };
   if (!m.googleEventId) return { ...withDetails, op: "create", eventId: null };
   return { ...withDetails, op: "update", eventId: m.googleEventId };
