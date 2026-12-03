@@ -109,7 +109,9 @@ Schemat bazy: `prisma/schema.prisma`.
   z dziennika i kopii w `_backups/`). Skrypty jednorazowego importu arkuszy i kalendarza nie uwzględniają poprzednich adresów.
 - Szczegóły funkcji są w `.claude/rules/` (kalendarz, statystyki i dashboard, powiadomienia i raport, dane z rozszerzenia, szkic BOM, LinkedIn)
   i ładują się przy pasujących plikach. Przed planowaniem zmian w którejś z nich przeczytaj odpowiedni plik.
-- Kontaktów nie usuwamy: błędny kontakt się archiwizuje.
+- Kontaktów nie usuwamy: błędny kontakt się archiwizuje. Powody archiwizacji to enum `ArchiveReason` z etykietami w `ARCHIVE_REASONS` (`lib/labels.ts`);
+  nowy powód = migracja (`ALTER TYPE ... ADD VALUE`) + etykieta. `VIEWED_NO_RESPONSE` („Widział(a), ale bez reakcji”) wybiera się tylko ręcznie (nic nie
+  archiwizuje z nim samo); Multiwybór podpowiada go przy filtrze `stale=1`, w innych widokach `NO_CONVERSATION`.
 - Adresu e-mail raportu dziennego nie wpisywać do repozytorium ani dziennika.
 - `_linkedin-probe/` to prawdziwe dane osobowe: nie commitować, nie wypisywać wartości; `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET` tylko w `.env.local`.
 
