@@ -53,6 +53,7 @@ enum ArchiveReason {
   NO_CONVERSATION   // nie życzy sobie rozmów
   INVITE_REJECTED   // zaproszenie przestało być "pending", osoba znów 2./3. stopnia
   DECISION_MADE     // decyzja podjęta (np. po rozmowie), kontakt zamknięty
+  VIEWED_NO_RESPONSE // widział(a) mój profil, ale bez reakcji na zaproszenie
   OTHER
 }
 

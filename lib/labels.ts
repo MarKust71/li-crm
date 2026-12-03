@@ -63,6 +63,7 @@ export const ARCHIVE_REASONS: { value: ArchiveReason; label: string }[] = [
   { value: "NO_CONVERSATION", label: "Nie życzy sobie rozmów" },
   { value: "INVITE_REJECTED", label: "Zaproszenie odrzucone / nieaktywne" },
   { value: "DECISION_MADE", label: "Decyzja podjęta" },
+  { value: "VIEWED_NO_RESPONSE", label: "Widział(a), ale bez reakcji" },
   { value: "OTHER", label: "Inny powód" },
 ];
 

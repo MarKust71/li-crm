@@ -328,7 +328,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
             <SelectAll />
             {filters.archived !== "only" && (
               <>
-                <NativeSelect key={String(filters.stale)} name="reason" defaultValue={filters.stale ? "INVITE_REJECTED" : "NO_CONVERSATION"} aria-label="Powód archiwizacji" className="w-auto">
+                <NativeSelect key={String(filters.stale)} name="reason" defaultValue={filters.stale ? "VIEWED_NO_RESPONSE" : "NO_CONVERSATION"} aria-label="Powód archiwizacji" className="w-auto">
                   {ARCHIVE_REASONS.map((r) => (
                     <NativeSelectOption key={r.value} value={r.value}>
                       {r.label}
