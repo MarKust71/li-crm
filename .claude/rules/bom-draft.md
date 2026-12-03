@@ -21,4 +21,4 @@ paths:
   Warunki: BOM otwarty, termin w przyszłości, kontakt z e-mailem i niezarchiwizowany, link = „Domyślny link BOM”. n8n (workflow "li-crm: szkic e-maila po umówieniu BOM (webhook)")
   tworzy szkic w Gmailu, odpowiada `{ok}` i powiadamia na Telegramie; nic nie wysyła. Idempotencja: `SentNotification` z kluczem `bomdraft:<id zdarzenia>:<odcisk: termin, e-mail, zwrot, link>`
   zapisywanym po potwierdzeniu (zapis bez zmiany treści niczego nie dubluje); wynik w dzienniku (`bomdraft.created`/`bomdraft.failed`). Brak ponowień: po błędzie szkic trzeba zrobić ręcznie.
-  Stary workflow "BP reminder drafts (Gmail)" (szkic dzień przed) działa równolegle.
+  Stary workflow "BOM reminder drafts (Gmail)" (szkic dzień przed, codziennie 12:00, czyta e-mail i linię `Zwrot:` z opisu wydarzenia) działa równolegle.
