@@ -11,10 +11,10 @@ paths:
 
 # Kalendarz: wydarzenia i spotkania
 
-- Opis i lokalizacja wydarzeń w kalendarzu: opis (`buildDescription`: profil, wątek, `CRM: <AUTH_ORIGIN>/contacts/<id>`, notatka, e-mail, telefon, znacznik ID)
+- Opis i lokalizacja wydarzeń w kalendarzu: opis (`buildDescription`: profil, wątek, `CRM: <AUTH_ORIGIN>/contacts/<id>`, `Zwrot: <salutation>` (gdy jest; czyta go workflow n8n z jutrzejszymi „BOM:” do szkicu e-maila, etykiety nie zmieniać), notatka, e-mail, telefon, znacznik ID)
   jest wysyłany przy `create` i przy każdym `update` (nadpisuje opis w całości, ręczne dopiski w Google znikają). Spotkania BOM i FU mają też
   `location` = ustawienie „Domyślny link BOM” (`meeting.defaultLink` w `AppSetting`, `getMeetingLink` w `lib/settings.ts`; domyślnie
-  `https://mydmb.pl/c/mk/zoom`, pusty zapis = bez lokalizacji). Zmiana linku w „Ustawienia” i zmiana imienia/profilu/wątku/e-maila/telefonu kontaktu
+  `https://mydmb.pl/c/mk/zoom`, pusty zapis = bez lokalizacji). Zmiana linku w „Ustawienia” i zmiana imienia/profilu/wątku/zwrotu/e-maila/telefonu kontaktu
   oznaczają `PENDING` nadchodzące spotkania i otwarte przypomnienia kontaktu, które mają wydarzenie (`markUpcomingMeetingsPending`,
   `markContactCalendarPending` w `lib/contact-events.ts`). Workflow n8n musi mapować `description` i `location` w gałęziach create i update.
   Jednorazowo dla istniejących: `scripts/refresh-calendar-events.ts`.

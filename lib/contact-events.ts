@@ -51,7 +51,7 @@ async function markMeetingsPending(tx: Prisma.TransactionClient, contactId: stri
 }
 
 /**
- * Dane kontaktu (imię, adres profilu, wątek, e-mail, telefon) trafiają do opisu wydarzeń w kalendarzu, więc po ich zmianie
+ * Dane kontaktu (imię, adres profilu, wątek, zwrot, e-mail, telefon) trafiają do opisu wydarzeń w kalendarzu, więc po ich zmianie
  * oznacz do ponownego wysłania otwarte przypomnienia i nadchodzące spotkania kontaktu, które już mają wydarzenie. Przeszłe zostają.
  */
 export async function markContactCalendarPending(tx: Prisma.TransactionClient, contactId: string, now = new Date()): Promise<number> {
@@ -277,7 +277,7 @@ export async function updateContactDetails(
       await logActivity({ source: "UI", action: "contact.updated", contactId, summary: `Zmieniono dane kontaktu ${before?.name ?? ""}: ${changed.join(", ")}`, details: { fields: changed, ...(changed.includes("profileUrl") ? { from: before?.profileUrl ?? null, to: profileUrl ?? null } : {}) } }, tx);
     }
     // pola widoczne w opisie wydarzenia w kalendarzu → odśwież wydarzenia kontaktu
-    if (changed.some((k) => ["name", "profileUrl", "threadUrl", "email", "phone"].includes(k))) {
+    if (changed.some((k) => ["name", "profileUrl", "threadUrl", "salutation", "email", "phone"].includes(k))) {
       const n = await markContactCalendarPending(tx, contactId);
       if (n > 0) await logActivity({ source: "UI", action: "contact.calendar_refresh", contactId, summary: `Wydarzenia kontaktu ${before?.name ?? ""} oznaczone do aktualizacji w kalendarzu: ${n}`, details: { count: n } }, tx);
     }
