@@ -121,6 +121,9 @@ Schemat bazy: `prisma/schema.prisma`.
 - Prod: Prisma Postgres (`db.prisma.io`), połączenie z Vercela przez SSL; klucze w zmiennych środowiskowych Vercela.
   Migracje na produkcji stosuje się ręcznie (`prisma migrate deploy`) **przed** wdrożeniem kodu, który z nich korzysta
   (build na Vercelu ich nie uruchamia).
+  Aplikacja łączy się przez pulę: `lib/prisma.ts` bierze `DATABASE_URL_POOLED` (zmienna integracji Prisma na Vercelu), a bez niej `DATABASE_URL`.
+  Bezpośrednie połączenia (5 dostępnych) kończyły się przy wdrożeniu błędem P2037 „too many connections”. Zmiennych bazy na Vercelu nie edytuje się
+  ręcznie (zarządza nimi integracja; podgląd też dostaje bazę produkcyjną). Migracje idą przez `DIRECT_URL`.
 
 - Kopie zapasowe: dostawca (Prisma Starter) robi je co 3 h, retencja 7 dni; własny zrzut: `npm run backup` (`scripts/backup-db.ts`,
   `pg_dump` w kontenerze `li-crm-db`, do `_backups/`, rotacja 8; produkcja przez `BACKUP_DATABASE_URL`). Spec 2.1.
@@ -132,7 +135,7 @@ Schemat bazy: `prisma/schema.prisma`.
 
 ## Zmienne środowiskowe
 
-- `DATABASE_URL`, `DIRECT_URL`
+- `DATABASE_URL`, `DIRECT_URL`, na Vercelu też `DATABASE_URL_POOLED` (pula; patrz „Środowiska”)
 - `AUTH_SECRET` (klucz podpisu sesji, min. 32 znaki) i `AUTH_PASSWORD_HASH` (skrót hasła z `npm run hash-password`).
   W produkcji bez nich aplikacja nic nie serwuje (503); lokalnie bez nich logowanie jest wyłączone
 - `AUTH_RP_ID` i `AUTH_ORIGIN` (np. `li-crm.mydmb.pl` i `https://li-crm.mydmb.pl`): domena kluczy dostępu (Touch ID).
