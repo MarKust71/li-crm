@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "ArchiveReason" ADD VALUE 'VIEWED_NO_RESPONSE';
