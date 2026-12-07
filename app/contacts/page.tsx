@@ -27,6 +27,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ARCHIVE_REASONS, SOURCE_LABEL, STAGES, STAGE_LABEL } from "@/lib/labels";
+import { getCollapseFilters } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Kontakty · li-crm" };
 
@@ -105,12 +106,14 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
   const filters = parseFilters(sp);
   const num = (v: string | string[] | undefined) => (typeof v === "string" && /^\d{1,4}$/.test(v) ? Number(v) : 0);
   const done = { archived: num(sp.zarchiwizowano), restored: num(sp.przywrocono), skipped: num(sp.pominieto) };
-  const [{ contacts, total, page, pages }, tags] = await Promise.all([listContacts(filters), listTagNames()]);
+  const [{ contacts, total, page, pages }, tags, collapseFilters] = await Promise.all([listContacts(filters), listTagNames(), getCollapseFilters()]);
   const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const to = Math.min(page * PAGE_SIZE, total);
   const hasFilters = Boolean(
     filters.q || filters.location || filters.occupation || filters.stage || filters.source || filters.added || filters.tag || filters.otw || filters.viewed || filters.dup || filters.stale || filters.thread || filters.archived !== "active",
   );
+
+  const filtersKey = JSON.stringify([filters.q, filters.location, filters.occupation, filters.stage, filters.source, filters.added, filters.tag, filters.otw, filters.viewed, filters.dup, filters.stale, filters.staleMonths, filters.thread, filters.archived]);
 
   const multiOpen = done.archived > 0 || done.restored > 0 || done.skipped > 0 || Boolean(sp.brak || sp.powod);
 
@@ -154,7 +157,13 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
         </Alert>
       )}
 
-      <details className="group shrink-0 rounded-lg border" open={hasFilters}>
+      {/* Przy zwijaniu key z filtrami tworzy sekcję od nowa po każdej zmianie filtrów: sam atrybut open
+          nie zwinąłby sekcji rozwiniętej ręcznie (wartość przed i po jest ta sama). */}
+      <details
+        key={collapseFilters ? filtersKey : undefined}
+        className="group shrink-0 rounded-lg border"
+        open={hasFilters && !collapseFilters}
+      >
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
           <ChevronRight className="size-4 transition-transform duration-200 ease-out group-open:rotate-90" aria-hidden />
           Filtry
@@ -168,7 +177,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
         </summary>
         {/* key z aktualnymi filtrami: po "Wyczyść" lub zmianie adresu pola formularza są tworzone od nowa (defaultValue nie nadpisuje wpisanego już tekstu) */}
         <form
-          key={JSON.stringify([filters.q, filters.location, filters.occupation, filters.stage, filters.source, filters.added, filters.tag, filters.otw, filters.viewed, filters.dup, filters.stale, filters.staleMonths, filters.thread, filters.archived])}
+          key={filtersKey}
           className="flex max-h-[45dvh] flex-wrap items-end gap-3 overflow-y-auto border-t p-3"
           method="get"
           action="/contacts"

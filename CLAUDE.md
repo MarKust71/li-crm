@@ -109,6 +109,11 @@ Schemat bazy: `prisma/schema.prisma`.
   z dziennika i kopii w `_backups/`). Skrypty jednorazowego importu arkuszy i kalendarza nie uwzględniają poprzednich adresów.
 - Szczegóły funkcji są w `.claude/rules/` (kalendarz, statystyki i dashboard, powiadomienia i raport, dane z rozszerzenia, szkic BOM, LinkedIn)
   i ładują się przy pasujących plikach. Przed planowaniem zmian w którejś z nich przeczytaj odpowiedni plik.
+- Sekcja „Filtry” na liście kontaktów (`<details>` w `app/contacts/page.tsx`) po zastosowaniu filtrów jest zwinięta (aktywne filtry widać jako plakietki
+  w nagłówku), jeśli włączone jest ustawienie „Zwijaj sekcję „Filtry”…” (karta „Lista kontaktów” w „Ustawieniach”, `contacts.collapseFilters` w `AppSetting`,
+  `getCollapseFilters`/`setCollapseFilters` w `lib/settings.ts`; brak wpisu = włączone; zmiana: wpis `settings.contacts_list`). Wyłączone = rozwinięta, gdy są filtry.
+  Zwijanie robi `key` z filtrami (`filtersKey`) na `<details>`, bo sam `open` nie zwinie sekcji rozwiniętej ręcznie; ponowne „Filtruj” bez zmiany filtrów jej nie zwija.
+  Nowy filtr listy dopisz też do `filtersKey`.
 - Kontaktów nie usuwamy: błędny kontakt się archiwizuje. Powody archiwizacji to enum `ArchiveReason` z etykietami w `ARCHIVE_REASONS` (`lib/labels.ts`);
   nowy powód = migracja (`ALTER TYPE ... ADD VALUE`) + etykieta. `VIEWED_NO_RESPONSE` („Widział(a), ale bez reakcji”) wybiera się tylko ręcznie (nic nie
   archiwizuje z nim samo); Multiwybór podpowiada go przy filtrze `stale=1`, w innych widokach `NO_CONVERSATION`.

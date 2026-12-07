@@ -9,18 +9,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { syncStatus } from "@/lib/calendar-sync";
-import { MAX_IDLE_MINUTES, MAX_INTERVAL_MINUTES, MAX_LEAD_MINUTES, MAX_MEETING_LINK_LENGTH, getMeetingLink, getNotifySettings, getReportSettings, getTimeSettings } from "@/lib/settings";
+import { MAX_IDLE_MINUTES, MAX_INTERVAL_MINUTES, MAX_LEAD_MINUTES, MAX_MEETING_LINK_LENGTH, getCollapseFilters, getMeetingLink, getNotifySettings, getReportSettings, getTimeSettings } from "@/lib/settings";
 import { MAX_RECIPIENT_LENGTH } from "@/lib/report-core";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
-  notifyTestAction, reportTestAction, saveIntervalAction, saveMeetingLinkAction, saveNotifyAction, saveReportAction, saveTimeSettingsAction, syncNowAction,
+  notifyTestAction, reportTestAction, saveIntervalAction, saveMeetingLinkAction, saveNotifyAction, saveReportAction, saveContactsListAction, saveTimeSettingsAction, syncNowAction,
 } from "./actions";
 
 export const metadata: Metadata = { title: "Ustawienia · li-crm" };
 
 const dateFmt = new Intl.DateTimeFormat("pl-PL", { dateStyle: "medium", timeStyle: "medium", timeZone: "Europe/Warsaw" });
 
-export default function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; requested?: string; error?: string; notifySaved?: string; notifyTest?: string; timeSaved?: string; meetingLinkSaved?: string; reportSaved?: string; reportTest?: string }> }) {
+export default function SettingsPage({ searchParams }: { searchParams: Promise<{ saved?: string; requested?: string; error?: string; notifySaved?: string; notifyTest?: string; timeSaved?: string; meetingLinkSaved?: string; reportSaved?: string; reportTest?: string; contactsSaved?: string }> }) {
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-4">
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -34,7 +34,7 @@ export default function SettingsPage({ searchParams }: { searchParams: Promise<{
   );
 }
 
-async function SettingsContent({ searchParams }: { searchParams: Promise<{ saved?: string; requested?: string; error?: string; notifySaved?: string; notifyTest?: string; timeSaved?: string; meetingLinkSaved?: string; reportSaved?: string; reportTest?: string }> }) {
+async function SettingsContent({ searchParams }: { searchParams: Promise<{ saved?: string; requested?: string; error?: string; notifySaved?: string; notifyTest?: string; timeSaved?: string; meetingLinkSaved?: string; reportSaved?: string; reportTest?: string; contactsSaved?: string }> }) {
   await connection();
   const sp = await searchParams;
   const { settings: s, counts } = await syncStatus();
@@ -42,6 +42,7 @@ async function SettingsContent({ searchParams }: { searchParams: Promise<{ saved
   const r = await getReportSettings();
   const t = await getTimeSettings();
   const meetingLink = await getMeetingLink();
+  const collapseFilters = await getCollapseFilters();
   const mode = s.intervalMinutes < 0 ? "off" : s.intervalMinutes === 0 ? "manual" : "interval";
   const waiting = s.manualRequestedAt && (!s.lastRunAt || s.manualRequestedAt > s.lastRunAt);
   const errors = counts.ERROR ?? 0;
@@ -195,6 +196,20 @@ async function SettingsContent({ searchParams }: { searchParams: Promise<{ saved
           </div>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="suggestStart" defaultChecked={t.suggestStart} /> Podpowiadaj włączenie rejestrowania, gdy pracuję w aplikacji bez włączonego czasu
+          </label>
+          <div><SubmitButton pendingLabel="Zapisuję…">Zapisz</SubmitButton></div>
+        </form>
+      </CardContent>
+    </Card>
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle>Lista kontaktów</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {sp.contactsSaved && <Alert><AlertDescription>Zapisano ustawienia listy kontaktów.</AlertDescription></Alert>}
+        <form action={saveContactsListAction} className="flex flex-col gap-3 rounded-lg border p-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="collapseFilters" defaultChecked={collapseFilters} /> Zwijaj sekcję „Filtry” po zastosowaniu filtrów (aktywne filtry widać w jej nagłówku)
           </label>
           <div><SubmitButton pendingLabel="Zapisuję…">Zapisz</SubmitButton></div>
         </form>

@@ -193,3 +193,14 @@ export async function setMeetingLink(input: string): Promise<boolean> {
   await setSetting(MEETING_LINK_KEY, link);
   return true;
 }
+
+// ───────────────────────── lista kontaktów ─────────────────────────
+
+export const COLLAPSE_FILTERS_KEY = "contacts.collapseFilters";
+
+/** Czy sekcja „Filtry” na liście kontaktów ma być zwinięta po zastosowaniu filtrów (brak wpisu = tak). */
+export async function getCollapseFilters(): Promise<boolean> {
+  return (await get(COLLAPSE_FILTERS_KEY)) !== "0";
+}
+
+export const setCollapseFilters = (on: boolean) => setSetting(COLLAPSE_FILTERS_KEY, on ? "1" : "0");
