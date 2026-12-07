@@ -8,7 +8,7 @@ import { scheduleBomDraftsForLinkChange } from "@/lib/bom-draft";
 import { markUpcomingMeetingsPending } from "@/lib/contact-events";
 import {
   getReportSettings, requestManualSync, requestNotifyTest, requestReportTest, setIntervalMinutes, setMeetingLink, setNotifySettings, setReportSettings,
-  setTimeSettings,
+  setCollapseFilters, setTimeSettings,
 } from "@/lib/settings";
 
 export async function saveIntervalAction(formData: FormData) {
@@ -136,4 +136,19 @@ export async function syncNowFromBarAction() {
   await requestManualSync();
   await logActivity({ source: "UI", action: "settings.sync_now", summary: "Zażądano synchronizacji kalendarza (z paska)" });
   revalidatePath("/", "layout");
+}
+
+export async function saveContactsListAction(formData: FormData) {
+  await requireAccess();
+  const collapseFilters = formData.get("collapseFilters") === "on";
+  await setCollapseFilters(collapseFilters);
+  await logActivity({
+    source: "UI",
+    action: "settings.contacts_list",
+    summary: `Lista kontaktów: zwijanie sekcji „Filtry” po filtrowaniu ${collapseFilters ? "włączone" : "wyłączone"}`,
+    details: { collapseFilters },
+  });
+  revalidatePath("/settings");
+  revalidatePath("/contacts");
+  redirect("/settings?contactsSaved=1");
 }
