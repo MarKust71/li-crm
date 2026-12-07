@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { pauseFromBarAction, resumeFromBarAction, snoozeTimeBarAction, startFromBarAction, stopFromBarAction } from "@/app/time/actions";
 import { Elapsed } from "@/components/elapsed";
 import { SubmitButton } from "@/components/submit-button";
@@ -24,6 +25,7 @@ const cookieNum = (v: string | undefined) => (v && /^\d{10,15}$/.test(v) ? Numbe
 export async function TimeBar() {
   if (!(await hasAccess())) return null;
   const jar = await cookies();
+  await connection(); // "teraz" zależy od żądania (cacheComponents): bez tego new Date() przy prerenderze daje ostrzeżenie
   const now = new Date();
   const { bar, running } = await getTimeBar(now, { idle: cookieNum(jar.get("li_snooze_idle")?.value), pause: cookieNum(jar.get("li_snooze_pause")?.value), start: cookieNum(jar.get("li_snooze_start")?.value) });
   if (!bar) return null;
