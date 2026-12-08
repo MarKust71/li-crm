@@ -78,7 +78,8 @@ Schemat bazy: `prisma/schema.prisma`.
   `dateUnknown` (znacznik 2000-01-01) albo różnica jest ujemna. Pokazywany w historii na karcie kontaktu (liczony przy renderze, nie zapisywany) i w wpisach
   dziennika `event.added` / `event.deleted` (`lib/contact-events.ts`; stare wpisy bez zmian). Nowe miejsca pokazujące `ACCEPTED` używają tej funkcji.
 - Podpowiedzi czasu pracy (pasek `TimeBar` w `app/layout.tsx`) opierają się na dzienniku aktywności: nowe akcje użytkownika logujesz
-  `logActivity` ze źródłem `UI`, a akcje niebędące pracą w CRM dostają prefiks `time.`, `settings.` lub `log.`. Pasek niczego nie zatrzymuje sam.
+  `logActivity` ze źródłem `UI`, a akcje niebędące pracą w CRM dostają prefiks `time.`, `settings.` lub `log.`. Aktywnością są też wpisy `SYNC` z prefiksem
+  `ingest.` (każdy import z rozszerzenia, także bez zmian: powstaje przy przeglądaniu LinkedIn); inne wpisy `SYNC` nie. Pasek niczego nie zatrzymuje sam.
 - Pauza w czasie pracy (`TimeEntry.pausedAt`, `pausedSeconds`, `lib/time.ts`): sesja w toku może być wstrzymana (nadal `endedAt = null`, więc
   nadal najwyżej jedna). Czas netto = koniec − początek − `pausedSeconds` i tak liczą wszystkie sumy w zapytaniach (`SECS` w `lib/time.ts`,
   z `GREATEST(0, …)`); nowe zapytania o czas pracy też muszą odejmować przerwy. Zatrzymanie w pauzie kończy wpis w chwili jej rozpoczęcia.

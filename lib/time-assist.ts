@@ -5,6 +5,8 @@ import { getRunningEntry } from "./time";
 
 /** Akcje, które nie są "pracą" w CRM: czas pracy, ustawienia i czyszczenie dziennika. */
 const NOT_WORK_PREFIXES = ["time.", "settings.", "log."];
+/** Importy z rozszerzenia (źródło SYNC) też są pracą: powstają tylko wtedy, gdy użytkownik przegląda LinkedIn. */
+const SYNC_WORK_PREFIX = "ingest.";
 
 export async function getTimeBar(now: Date, snooze: { idle: number | null; pause: number | null; start: number | null }) {
   const [settings, running, lastEnded] = await Promise.all([
@@ -20,7 +22,13 @@ export async function getTimeBar(now: Date, snooze: { idle: number | null; pause
   const lookback = new Date(now.getTime() - MAX_LOOKBACK_HOURS * 3_600_000);
   const since = running ? running.startedAt : new Date(Math.max(lastEndedAt?.getTime() ?? 0, lookback.getTime()));
   const rows = await prisma.activityLog.findMany({
-    where: { source: "UI", at: { gte: since }, NOT: NOT_WORK_PREFIXES.map((p) => ({ action: { startsWith: p } })) },
+    where: {
+      at: { gte: since },
+      OR: [
+        { source: "UI", NOT: NOT_WORK_PREFIXES.map((p) => ({ action: { startsWith: p } })) },
+        { source: "SYNC", action: { startsWith: SYNC_WORK_PREFIX } },
+      ],
+    },
     orderBy: { at: "desc" },
     take: 500,
     select: { at: true },
