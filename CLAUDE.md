@@ -114,6 +114,8 @@ Schemat bazy: `prisma/schema.prisma`.
   `getCollapseFilters`/`setCollapseFilters` w `lib/settings.ts`; brak wpisu = włączone; zmiana: wpis `settings.contacts_list`). Wyłączone = rozwinięta, gdy są filtry.
   Zwijanie robi `key` z filtrami (`filtersKey`) na `<details>`, bo sam `open` nie zwinie sekcji rozwiniętej ręcznie; ponowne „Filtruj” bez zmiany filtrów jej nie zwija.
   Nowy filtr listy dopisz też do `filtersKey`.
+- Sekcje „Przypomnienia” i „Historia” na karcie kontaktu są zwijane i domyślnie zwinięte (`CollapsibleCard` w `app/contacts/[id]/page.tsx`, natywny `<details>`
+  bez zapamiętywania stanu; licznik zostaje w tytule). Nowe zwijane karty rób tym samym komponentem. Spec 13.11.
 - `cacheComponents` jest włączone: komponent serwerowy, który czyta „teraz” (`new Date()`), musi wcześniej wywołać `await connection()` (`next/server`), jeśli nie czeka
   już na zapytanie do bazy; inaczej Next.js w dev zgłasza „unstable value `new Date()` while prerendering” (tak jest w `TimeBar`, „Ustawieniach”, `lib/stats.ts`).
 - Kontaktów nie usuwamy: błędny kontakt się archiwizuje. Powody archiwizacji to enum `ArchiveReason` z etykietami w `ARCHIVE_REASONS` (`lib/labels.ts`);
