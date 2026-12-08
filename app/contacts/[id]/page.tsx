@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
-import { Suspense, cache } from "react";
+import { Suspense, cache, type ReactNode } from "react";
 import { ViewedBadge } from "@/components/viewed-badge";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { SubmitButton } from "@/components/submit-button";
@@ -544,11 +545,11 @@ async function ContactCard({ params, searchParams }: Props) {
         </Card>
       </div>
 
-      <Card className="mb-4">
-        <CardHeader>
-          <CardTitle>Przypomnienia ({reminders.filter((r) => r.status === "OPEN").length} otwartych)</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+      <CollapsibleCard
+        className="mb-4"
+        title={`Przypomnienia (${reminders.filter((r) => r.status === "OPEN").length} otwartych)`}
+        contentClassName="flex flex-col gap-3"
+      >
           {reminders.length > 0 && (
             <ul className="flex flex-col gap-2">
               {reminders.map((r) => (
@@ -557,14 +558,9 @@ async function ContactCard({ params, searchParams }: Props) {
             </ul>
           )}
           <AddReminderForm contactId={contact.id} back={`/contacts/${contact.id}`} />
-        </CardContent>
-      </Card>
+      </CollapsibleCard>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Historia ({contact.events.length})</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <CollapsibleCard title={`Historia (${contact.events.length})`}>
           {contact.events.length === 0 ? (
             <p className="text-sm text-muted-foreground">Brak zdarzeń.</p>
           ) : (
@@ -604,8 +600,36 @@ async function ContactCard({ params, searchParams }: Props) {
               ))}
             </ol>
           )}
-        </CardContent>
-      </Card>
+      </CollapsibleCard>
     </>
+  );
+}
+
+// Karta zwijana natywnym <details> (bez JavaScriptu), domyślnie zwinięta; licznik w tytule widać też po zwinięciu.
+function CollapsibleCard({
+  title,
+  className,
+  contentClassName,
+  children,
+}: {
+  title: string;
+  className?: string;
+  contentClassName?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className={`gap-0 ${className ?? ""}`}>
+      <details className="group">
+        <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ChevronRight className="size-4 transition-transform duration-200 ease-out group-open:rotate-90" aria-hidden />
+              {title}
+            </CardTitle>
+          </CardHeader>
+        </summary>
+        <CardContent className={`pt-4 ${contentClassName ?? ""}`}>{children}</CardContent>
+      </details>
+    </Card>
   );
 }
