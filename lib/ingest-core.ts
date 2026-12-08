@@ -194,7 +194,7 @@ export function parseProfilePayload(body: unknown): { ok: true; item: ProfileInp
 
 export type ProfileReport = {
   /** queued / already-queued / revived = osoba nie jest kontaktem i czeka w poczekalni (revived: była odrzucona) */
-  outcome: "queued" | "already-queued" | "revived" | "updated" | "unchanged" | "skipped-url" | "skipped-name";
+  outcome: "queued" | "already-queued" | "revived" | "updated" | "unchanged" | "skipped-url";
   name: string;
   profileUrl: string | null;
   /** nazwy pól uzupełnionych / zmienionych w istniejącym kontakcie (location, occupation, openToWork) */
@@ -212,7 +212,6 @@ export function profileReportText(r: ProfileReport): string {
   const who = r.profileUrl ? link(r.name, r.profileUrl) : r.name;
   const lines = ["👤 <b>li-crm: dane profilu</b>"];
   if (r.outcome === "skipped-url") lines.push(`Pominięto: brak poprawnego adresu profilu (${r.name})`);
-  else if (r.outcome === "skipped-name") lines.push(`Pominięto: imię niezgodne z adresem profilu`, who);
   else if (r.outcome === "queued") lines.push(`Do poczekalni: ${who}`);
   else if (r.outcome === "already-queued") lines.push(`Już w poczekalni: ${who}`);
   else if (r.outcome === "revived") lines.push(`Wróciła do poczekalni (wcześniej odrzucona): ${who}`);
