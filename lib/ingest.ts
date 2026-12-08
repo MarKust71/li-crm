@@ -236,10 +236,11 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
 }
 
 /**
- * Przyjęcie danych ze strony profilu (content6.js, przez n8n). Nowa osoba (z pewnym imieniem) NIE zakłada kontaktu: trafia do poczekalni
+ * Przyjęcie danych ze strony profilu (content6.js, przez n8n). Nowa osoba NIE zakłada kontaktu: trafia do poczekalni
  * (`source = PROFILE`; już czekająca zachowuje swoje źródło). Odrzucona wcześniej wraca do oczekujących, bo zebranie profilu to świadoma decyzja.
  * Znany kontakt: uzupełniamy puste „Lokalizację” i „Zajęcie” (niepustych nie nadpisujemy), a „Open to work” ustawiamy wg odczytu
  * (true/false z rozszerzenia; brak pola = nie odczytywano, bez zmiany). Zarchiwizowany zostaje zarchiwizowany.
+ * Bez straży imienia (`nameMatchesProfile`): imię pochodzi z tytułu strony tego profilu, a adres bywa własnym skrótem bez imienia.
  * Bez zdarzeń, więc etap się nie zmienia. Ponowienie tego samego żądania jest bezpieczne (unikalny adres, wypełniamy tylko braki;
  * rośnie jedynie licznik zebrań w poczekalni).
  */
@@ -263,8 +264,6 @@ export async function ingestProfile(item: ProfileInput): Promise<{ report: Profi
         const otwChanged = data.openToWork === undefined ? null : data.openToWork ? ("on" as const) : ("off" as const);
         report = { ...base, name: existing.name, filled, otwChanged, archived: existing.archived, outcome: filled.length ? "updated" : "unchanged" };
         if (filled.length) await logActivity({ source: "SYNC", action: "contact.profile_updated", contactId: existing.id, summary: `Dane profilu: ${existing.name} (uzupełniono: ${filled.join(", ")})` });
-      } else if (!nameMatchesProfile(item.name, profileUrl)) {
-        report = { ...base, outcome: "skipped-name" };
       } else {
         const queue = await upsertCandidates(
           [{ profileUrl, name: item.name, location: item.location, occupation, openToWork: item.openToWork, source: "PROFILE" }],
