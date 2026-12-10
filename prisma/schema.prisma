@@ -102,6 +102,15 @@ model ContactPreviousUrl {
   @@index([contactId])
 }
 
+// Miniatura zdjęcia profilowego z LinkedIn (JPEG, kopia: linki LinkedIn wygasają). Kluczem jest adres profilu, więc nie ma relacji
+// z kontaktem ani poczekalnią (lib/profile-photo.ts).
+model ProfilePhoto {
+  id         String   @id @default(cuid())
+  profileUrl String   @unique // znormalizowany, jak Contact.profileUrl
+  data       Bytes
+  updatedAt  DateTime @updatedAt
+}
+
 // ───────────── Poczekalnia: osoby z masowych importów, jeszcze nie kontakty ─────────────
 // „People you may know” nie zakłada kontaktów od razu: nowa osoba trafia tu, a użytkownik wybiera, kogo dodać (→ Contact)
 // albo odrzucić (REJECTED: wiersz zostaje, żeby kolejne importy jej nie przywracały). Nie ma tu etapu ani zdarzeń.

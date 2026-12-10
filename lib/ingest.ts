@@ -4,7 +4,8 @@ import { dropCandidates, upsertCandidates } from "./candidates";
 import { resolveContactIds } from "./contact-urls";
 import { syncStaleInvites } from "./reminders";
 import { cleanOccupation } from "./contacts";
-import { contactChangeText, nameMatchesProfile, parseViewedAgo, profileReportText, pymkReportText, resolveScrapedAt, reportText, type ContactChange, type IngestReport, type ProfileInput, type ProfileReport, type OtwReading, type PymkInput, type PymkReport, type ViewerInput } from "./ingest-core";
+import { contactChangeText, nameMatchesProfile, parseViewedAgo, profileReportText, FIELD_PL, pymkReportText, resolveScrapedAt, reportText, type ContactChange, type IngestReport, type ProfileInput, type ProfileReport, type OtwReading, type PymkInput, type PymkReport, type ViewerInput } from "./ingest-core";
+import { saveProfilePhoto } from "./profile-photo";
 import { normalizeProfileUrl } from "./profile-url";
 import { prisma } from "./prisma";
 
@@ -241,6 +242,7 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
  * Znany kontakt: uzupełniamy puste „Lokalizację” i „Zajęcie” (niepustych nie nadpisujemy), a „Open to work” ustawiamy wg odczytu
  * (true/false z rozszerzenia; brak pola = nie odczytywano, bez zmiany). Zarchiwizowany zostaje zarchiwizowany.
  * Bez straży imienia (`nameMatchesProfile`): imię pochodzi z tytułu strony tego profilu, a adres bywa własnym skrótem bez imienia.
+ * Miniatura zdjęcia (jeśli przyszła) zapisuje się pod adresem profilu; brak zdjęcia niczego nie usuwa.
  * Bez zdarzeń, więc etap się nie zmienia. Ponowienie tego samego żądania jest bezpieczne (unikalny adres, wypełniamy tylko braki;
  * rośnie jedynie licznik zebrań w poczekalni).
  */
@@ -261,9 +263,10 @@ export async function ingestProfile(item: ProfileInput): Promise<{ report: Profi
         if (item.openToWork !== null && item.openToWork !== existing.openToWork) data.openToWork = item.openToWork;
         const filled = Object.keys(data);
         if (filled.length) await prisma.contact.update({ where: { id: existing.id }, data });
+        if (item.photo && (await saveProfilePhoto(profileUrl, item.photo))) filled.push("photo");
         const otwChanged = data.openToWork === undefined ? null : data.openToWork ? ("on" as const) : ("off" as const);
         report = { ...base, name: existing.name, filled, otwChanged, archived: existing.archived, outcome: filled.length ? "updated" : "unchanged" };
-        if (filled.length) await logActivity({ source: "SYNC", action: "contact.profile_updated", contactId: existing.id, summary: `Dane profilu: ${existing.name} (uzupełniono: ${filled.join(", ")})` });
+        if (filled.length) await logActivity({ source: "SYNC", action: "contact.profile_updated", contactId: existing.id, summary: `Dane profilu: ${existing.name} (uzupełniono: ${filled.map((f) => FIELD_PL[f] ?? f).join(", ")})` });
       } else {
         const queue = await upsertCandidates(
           [{ profileUrl, name: item.name, location: item.location, occupation, openToWork: item.openToWork, source: "PROFILE" }],
@@ -271,6 +274,7 @@ export async function ingestProfile(item: ProfileInput): Promise<{ report: Profi
           { reviveRejected: true },
         );
         const outcome = queue.created.length ? "queued" : queue.rejected ? "revived" : "already-queued";
+        if (item.photo) await saveProfilePhoto(profileUrl, item.photo);
         report = { ...base, outcome };
         if (outcome !== "already-queued") {
           await logActivity({ source: "SYNC", action: "ingest.candidate_queued", summary: `Dane profilu: ${item.name}, ${outcome === "revived" ? "wcześniej odrzucona, wróciła do poczekalni" : "nowa osoba w poczekalni"}` });

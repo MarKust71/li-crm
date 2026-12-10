@@ -23,6 +23,7 @@ import { countSameLocation } from "@/lib/contact-events";
 import { acceptDelaySuffix } from "@/lib/accept-delay";
 import { isSuggestedStep } from "@/lib/invite-message";
 import { upcomingMeetings } from "@/lib/meeting-sync-core";
+import { findContactPhoto } from "@/lib/profile-photo";
 import { listContactReminders } from "@/lib/reminders";
 import {
   ALL_EVENT_TYPES,
@@ -214,7 +215,7 @@ async function ContactCard({ params, searchParams }: Props) {
   const sp = await searchParams;
   const contact = await getContactCached(id);
   if (!contact) notFound();
-  const [reminders, sameLocation] = await Promise.all([listContactReminders(id), countSameLocation(id, contact.location)]);
+  const [reminders, sameLocation, photo] = await Promise.all([listContactReminders(id), countSameLocation(id, contact.location), findContactPhoto(contact)]);
 
   const errorKey = Array.isArray(sp.error) ? sp.error[0] : sp.error;
   const error = errorKey ? ERRORS[errorKey] : undefined;
@@ -273,97 +274,104 @@ async function ContactCard({ params, searchParams }: Props) {
             <CardTitle>Dane</CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm [&>dt]:text-muted-foreground [&>dd]:break-words">
-              <dt>Profil</dt>
-              <dd>
-                <a href={contact.profileUrl} target="_blank" rel="noopener noreferrer" className="underline">
-                  {contact.profileUrl.replace("https://www.", "")} ↗
-                </a>
-              </dd>
-              {contact.previousUrls.length > 0 && (
-                <>
-                  <dt>Poprzednie adresy</dt>
-                  <dd className="flex flex-col gap-1">
-                    {contact.previousUrls.map((u) => (
-                      <span key={u.id} className="flex flex-wrap items-center gap-x-2">
-                        <span className="break-all text-muted-foreground">{u.profileUrl.replace("https://www.", "")}</span>
-                        <ConfirmDeleteDialog
-                          fieldName="previousUrlId"
-                          id={u.id}
-                          action={removePreviousUrlAction}
-                          title="Usunąć poprzedni adres?"
-                          description={`Importy podające adres ${u.profileUrl.replace("https://www.", "")} przestaną trafiać do tego kontaktu i mogą założyć osobę od nowa. Danych, które już są na kontakcie, to nie zmieni.`}
-                          extra={{ id: contact.id }}
-                        />
-                      </span>
-                    ))}
-                  </dd>
-                </>
+            {/* na telefonie zdjęcie nad danymi, od sm po prawej */}
+            <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-start">
+              <dl className="grid min-w-0 flex-1 grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm [&>dt]:text-muted-foreground [&>dd]:break-words">
+                <dt>Profil</dt>
+                <dd>
+                  <a href={contact.profileUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                    {contact.profileUrl.replace("https://www.", "")} ↗
+                  </a>
+                </dd>
+                {contact.previousUrls.length > 0 && (
+                  <>
+                    <dt>Poprzednie adresy</dt>
+                    <dd className="flex flex-col gap-1">
+                      {contact.previousUrls.map((u) => (
+                        <span key={u.id} className="flex flex-wrap items-center gap-x-2">
+                          <span className="break-all text-muted-foreground">{u.profileUrl.replace("https://www.", "")}</span>
+                          <ConfirmDeleteDialog
+                            fieldName="previousUrlId"
+                            id={u.id}
+                            action={removePreviousUrlAction}
+                            title="Usunąć poprzedni adres?"
+                            description={`Importy podające adres ${u.profileUrl.replace("https://www.", "")} przestaną trafiać do tego kontaktu i mogą założyć osobę od nowa. Danych, które już są na kontakcie, to nie zmieni.`}
+                            extra={{ id: contact.id }}
+                          />
+                        </span>
+                      ))}
+                    </dd>
+                  </>
+                )}
+                {contact.location && (
+                  <>
+                    <dt>Lokalizacja</dt>
+                    <dd>{contact.location}</dd>
+                  </>
+                )}
+                {contact.threadUrl && (
+                  <>
+                    <dt>Wątek</dt>
+                    <dd>
+                      <a href={contact.threadUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                        Otwórz rozmowę ↗
+                      </a>
+                    </dd>
+                  </>
+                )}
+                {contact.email && (
+                  <>
+                    <dt>E-mail</dt>
+                    <dd>
+                      <a href={`mailto:${contact.email}`} className="underline">
+                        {contact.email}
+                      </a>
+                    </dd>
+                  </>
+                )}
+                {contact.phone && (
+                  <>
+                    <dt>Telefon</dt>
+                    <dd>{contact.phone}</dd>
+                  </>
+                )}
+                {contact.salutation && (
+                  <>
+                    <dt>Zwrot</dt>
+                    <dd>{contact.salutation}</dd>
+                  </>
+                )}
+                <dt>Kierunek</dt>
+                <dd>{DIRECTION_LABEL[contact.direction]}</dd>
+                <dt>Źródło</dt>
+                <dd>
+                  {SOURCE_LABEL[contact.source]}
+                  {contact.contactFrom ? ` · ${contact.contactFrom}` : ""}
+                </dd>
+                {tags.length > 0 && (
+                  <>
+                    <dt>Tagi</dt>
+                    <dd className="flex flex-wrap gap-1">
+                      {tags.map((t) => (
+                        <Badge key={t} variant="secondary">
+                          {t}
+                        </Badge>
+                      ))}
+                    </dd>
+                  </>
+                )}
+                {contact.archived && contact.archiveReason && (
+                  <>
+                    <dt>Archiwum</dt>
+                    <dd>{ARCHIVE_REASON_LABEL[contact.archiveReason]}</dd>
+                  </>
+                )}
+              </dl>
+              {photo && (
+                // eslint-disable-next-line @next/next/no-img-element -- optymalizator next/image pobierałby obraz bez ciasteczka sesji
+                <img src={`/contacts/${contact.id}/photo?v=${photo.updatedAt.getTime()}`} alt={`Zdjęcie: ${contact.name}`} width={80} height={80} className="size-20 shrink-0 rounded-full object-cover" />
               )}
-              {contact.location && (
-                <>
-                  <dt>Lokalizacja</dt>
-                  <dd>{contact.location}</dd>
-                </>
-              )}
-              {contact.threadUrl && (
-                <>
-                  <dt>Wątek</dt>
-                  <dd>
-                    <a href={contact.threadUrl} target="_blank" rel="noopener noreferrer" className="underline">
-                      Otwórz rozmowę ↗
-                    </a>
-                  </dd>
-                </>
-              )}
-              {contact.email && (
-                <>
-                  <dt>E-mail</dt>
-                  <dd>
-                    <a href={`mailto:${contact.email}`} className="underline">
-                      {contact.email}
-                    </a>
-                  </dd>
-                </>
-              )}
-              {contact.phone && (
-                <>
-                  <dt>Telefon</dt>
-                  <dd>{contact.phone}</dd>
-                </>
-              )}
-              {contact.salutation && (
-                <>
-                  <dt>Zwrot</dt>
-                  <dd>{contact.salutation}</dd>
-                </>
-              )}
-              <dt>Kierunek</dt>
-              <dd>{DIRECTION_LABEL[contact.direction]}</dd>
-              <dt>Źródło</dt>
-              <dd>
-                {SOURCE_LABEL[contact.source]}
-                {contact.contactFrom ? ` · ${contact.contactFrom}` : ""}
-              </dd>
-              {tags.length > 0 && (
-                <>
-                  <dt>Tagi</dt>
-                  <dd className="flex flex-wrap gap-1">
-                    {tags.map((t) => (
-                      <Badge key={t} variant="secondary">
-                        {t}
-                      </Badge>
-                    ))}
-                  </dd>
-                </>
-              )}
-              {contact.archived && contact.archiveReason && (
-                <>
-                  <dt>Archiwum</dt>
-                  <dd>{ARCHIVE_REASON_LABEL[contact.archiveReason]}</dd>
-                </>
-              )}
-            </dl>
+            </div>
             {contact.info && (
               <>
                 <h3 className="mb-1.5 mt-4 text-sm text-muted-foreground">Notatki</h3>
