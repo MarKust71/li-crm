@@ -117,6 +117,7 @@ Schemat bazy: `prisma/schema.prisma`.
   Nowy filtr listy dopisz też do `filtersKey`.
 - Sekcje „Przypomnienia” i „Historia” na karcie kontaktu są zwijane i domyślnie zwinięte (`CollapsibleCard` w `app/contacts/[id]/page.tsx`, natywny `<details>`
   bez zapamiętywania stanu; licznik zostaje w tytule). Nowe zwijane karty rób tym samym komponentem. Spec 13.11.
+- Zdjęcia profilowe: kopia miniatury w bazie (`ProfilePhoto`, klucz = adres profilu), bo linki LinkedIn wygasają po ok. tygodniu; szczegóły w `.claude/rules/ingest.md`, spec 13.12.
 - `cacheComponents` jest włączone: komponent serwerowy, który czyta „teraz” (`new Date()`), musi wcześniej wywołać `await connection()` (`next/server`), jeśli nie czeka
   już na zapytanie do bazy; inaczej Next.js w dev zgłasza „unstable value `new Date()` while prerendering” (tak jest w `TimeBar`, „Ustawieniach”, `lib/stats.ts`).
 - Kontaktów nie usuwamy: błędny kontakt się archiwizuje. Powody archiwizacji to enum `ArchiveReason` z etykietami w `ARCHIVE_REASONS` (`lib/labels.ts`);

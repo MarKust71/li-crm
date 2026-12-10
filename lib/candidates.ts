@@ -241,7 +241,12 @@ export async function acceptCandidates(ids: string[]): Promise<{ added: number; 
 /** „Odrzuć zaznaczone”: czekające → odrzucone (ukryte, import ich nie przywraca). */
 export async function rejectCandidates(ids: string[]): Promise<number> {
   if (!ids.length) return 0;
-  const res = await prisma.candidate.updateMany({ where: { id: { in: ids }, status: "PENDING" }, data: { status: "REJECTED" } });
+  const res = await prisma.$transaction(async (tx) => {
+    const picked = await tx.candidate.findMany({ where: { id: { in: ids }, status: "PENDING" }, select: { profileUrl: true } });
+    // zdjęć odrzuconych osób nie trzymamy (przywrócona dostanie je przy kolejnym zebraniu profilu)
+    await tx.profilePhoto.deleteMany({ where: { profileUrl: { in: picked.map((c) => c.profileUrl) } } });
+    return tx.candidate.updateMany({ where: { id: { in: ids }, status: "PENDING" }, data: { status: "REJECTED" } });
+  });
   if (res.count) await logActivity({ source: "UI", action: "inbox.rejected", summary: `Poczekalnia: odrzucono ${res.count} osób`, details: { count: res.count } });
   return res.count;
 }

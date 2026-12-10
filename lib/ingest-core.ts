@@ -1,5 +1,6 @@
 import { warsawDateOf } from "./dates";
 import { SITE, link } from "./notify-core";
+import { parsePhoto } from "./profile-photo-core";
 
 // Czysta logika przyjmowania danych z rozszerzenia (bez bazy). Warstwa bazy: lib/ingest.ts.
 
@@ -178,9 +179,9 @@ export function parseOpenToWork(v: unknown): OtwReading {
   return null;
 }
 
-export type ProfileInput = { name: string; profileUrl: unknown; location: string | null; occupation: string | null; openToWork: OtwReading };
+export type ProfileInput = { name: string; profileUrl: unknown; location: string | null; occupation: string | null; openToWork: OtwReading; photo: Uint8Array<ArrayBuffer> | null };
 
-/** Walidacja ładunku z n8n: `{ source: "profile_page", results: [{ name, profileUrl, location, occupation, openToWork? }] }`. Jeden profil na żądanie (bierzemy pierwszą pozycję). */
+/** Walidacja ładunku z n8n: `{ source: "profile_page", results: [{ name, profileUrl, location, occupation, openToWork?, photo? }] }`. Jeden profil na żądanie (bierzemy pierwszą pozycję). */
 export function parseProfilePayload(body: unknown): { ok: true; item: ProfileInput } | { ok: false; error: string } {
   if (!body || typeof body !== "object") return { ok: false, error: "body" };
   const b = body as Record<string, unknown>;
@@ -189,7 +190,7 @@ export function parseProfilePayload(body: unknown): { ok: true; item: ProfileInp
   const o = b.results[0] && typeof b.results[0] === "object" ? (b.results[0] as Record<string, unknown>) : null;
   const name = text(o?.name, 200);
   if (!o || !name) return { ok: false, error: "name" };
-  return { ok: true, item: { name, profileUrl: o.profileUrl, location: text(o.location, 200), occupation: text(o.occupation, 300), openToWork: parseOpenToWork(o.openToWork) } };
+  return { ok: true, item: { name, profileUrl: o.profileUrl, location: text(o.location, 200), occupation: text(o.occupation, 300), openToWork: parseOpenToWork(o.openToWork), photo: parsePhoto(o.photo) } };
 }
 
 export type ProfileReport = {
@@ -197,7 +198,7 @@ export type ProfileReport = {
   outcome: "queued" | "already-queued" | "revived" | "updated" | "unchanged" | "skipped-url";
   name: string;
   profileUrl: string | null;
-  /** nazwy pól uzupełnionych / zmienionych w istniejącym kontakcie (location, occupation, openToWork) */
+  /** nazwy pól uzupełnionych / zmienionych w istniejącym kontakcie (location, occupation, openToWork, photo) */
   filled: string[];
   /** odczytany status (null = rozszerzenie go nie przysłało) */
   openToWork: OtwReading;
@@ -206,7 +207,7 @@ export type ProfileReport = {
   archived: boolean;
 };
 
-const FIELD_PL: Record<string, string> = { location: "lokalizacja", occupation: "zajęcie", openToWork: "open to work" };
+export const FIELD_PL: Record<string, string> = { location: "lokalizacja", occupation: "zajęcie", openToWork: "open to work", photo: "zdjęcie" };
 
 export function profileReportText(r: ProfileReport): string {
   const who = r.profileUrl ? link(r.name, r.profileUrl) : r.name;
