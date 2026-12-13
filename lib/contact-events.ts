@@ -6,7 +6,7 @@ import { acceptDelaySuffix } from "./accept-delay";
 import { DIRECTION_LABEL, EVENT_LABEL } from "./labels";
 import { prisma } from "./prisma";
 import { scheduleBomDraft, scheduleBomDraftsForContact } from "./bom-draft";
-import { applyEventAutomations, cancelFollowUps, syncStaleInviteTx } from "./reminders";
+import { applyEventAutomations, cancelFollowUps, syncAskOpenTx, syncStaleInviteTx } from "./reminders";
 import { MEETING_TYPES, OUTCOME_TYPES } from "./meeting-sync-core";
 import { computeDirection, computeStage } from "./stage";
 
@@ -170,6 +170,7 @@ export async function deleteContactEvent(eventId: string): Promise<DeleteResult>
     const direction = await recomputeStage(tx, event.contactId, { type: event.type, deleted: true });
     // usunięto jedyne pytanie o rozmowę → jego automatyczne przypomnienia tracą sens
     if (event.type === "ASKED_OPEN" && (await tx.contactEvent.count({ where: { contactId: event.contactId, type: "ASKED_OPEN" } })) === 0) await cancelFollowUps(tx, event.contactId);
+    await syncAskOpenTx(tx, event.contactId);
     await syncStaleInviteTx(tx, event.contactId, { create: false });
     let delay = "";
     if (event.type === "ACCEPTED") {

@@ -53,6 +53,9 @@ Schemat bazy: `prisma/schema.prisma`.
   Już zarchiwizowany zostaje przy swoim powodzie i dacie. Usunięcie zdarzenia decyzji NIE przywraca kontaktu (robi się to ręcznie).
   Tak samo `NOT_INTERESTED` („Nie chce rozmawiać") archiwizuje z powodem `NO_CONVERSATION` („Nie życzy sobie rozmów"); mapa zdarzenie→powód to
   `AUTO_ARCHIVE_REASON` w `lib/contact-events.ts`. Usunięcie takiego zdarzenia też nie przywraca kontaktu. Bez migracji (powód już istniał).
+- Przypomnienie po „Podziękowanie wysłane” (`kind = ASK_OPEN`, `syncAskOpenTx`, `lib/reminders.ts`): „Zapytać o otwartość na rozmowę”, 2 dni kalendarzowe
+  po dacie zdarzenia, bez pytania Tak/Nie. Istnieje tylko przy etapie „Podziękowano”: po `ASKED_OPEN` / `NOT_NOW` otwarte jest odbyte, po innej zmianie etapu
+  (odpowiedź, usunięte podziękowanie) anulowane. Jednorazowe uzupełnienie: `scripts/backfill-ask-open.ts` (na sucho / `--apply`).
 - Przypomnienia po "Zapytano o otwartość na rozmowę" (`ASKED_OPEN`, `applyEventAutomations` w `lib/reminders.ts`): trzy automatyczne
   (`source = AUTO`, `kind = REMINDER`) po 7 dniach, 4 tygodniach (28 dni) i 6 miesiącach od daty zdarzenia, z gotową treścią w `note`
   (`followUp*Message` w `lib/invite-message.ts`; zwrot z `salutation` wpisany w chwili utworzenia, bez zwrotu pomijany, forma męska

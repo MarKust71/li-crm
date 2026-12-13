@@ -10,6 +10,9 @@ export const OVERDUE_PAGE_SIZE = 50;
 /** LinkedIn nie pozwala ponownie zaprosić osoby wcześniej niż 3 tygodnie po wycofaniu zaproszenia. */
 export const RECONNECT_DAYS = 21;
 export const UPCOMING_DAYS = 7;
+/** Po ilu dniach od „Podziękowanie wysłane” przypominamy o pytaniu o otwartość na rozmowę. */
+export const ASK_OPEN_DAYS = 2;
+export const ASK_OPEN_NOTE = "Zapytać o otwartość na rozmowę";
 
 export type ReminderResult = { ok: true } | { ok: false; error: string };
 
@@ -178,6 +181,36 @@ export async function cancelFollowUps(tx: Tx, contactId: string) {
   if (r.count > 0) await logActivity({ source: "SYSTEM", action: "reminder.auto_canceled", contactId, summary: `Anulowano ${r.count} automatycznych przypomnień: ${await contactName(contactId, tx)}` }, tx);
 }
 
+/** Termin przypomnienia o pytaniu o rozmowę ("YYYY-MM-DD"): 2 dni kalendarzowe po podziękowaniu. */
+export const askOpenDate = (thankedAt: Date) => addDays(warsawDateOf(thankedAt), ASK_OPEN_DAYS);
+
+/**
+ * Przypomnienie o pytaniu o rozmowę (ASK_OPEN) żyje tylko przy etapie „Podziękowano”. Wołać PO przeliczeniu etapu. `thankedAt` (nowe
+ * „Podziękowanie wysłane”) zakłada je, o ile kontakt nie jest zarchiwizowany i nie ma otwartego. Gdy etap się zmienił: po zapytaniu
+ * (ASKED_OPEN, „Nie teraz”) otwarte jest odbyte, w każdym innym przypadku (odpowiedź, usunięte podziękowanie) anulowane.
+ */
+export async function syncAskOpenTx(tx: Tx, contactId: string, opts: { type?: string; thankedAt?: Date } = {}): Promise<"created" | "done" | "canceled" | null> {
+  const contact = await tx.contact.findUnique({ where: { id: contactId }, select: { stage: true, archived: true } });
+  if (!contact) return null;
+  const where = { contactId, kind: "ASK_OPEN", status: "OPEN" } as const;
+  const hasOpen = (await tx.reminder.count({ where })) > 0;
+  const pending = { syncState: "PENDING", syncAttempts: 0, syncError: null } as const;
+  if (contact.stage !== "THANKED") {
+    if (!hasOpen) return null;
+    const done = opts.type === "ASKED_OPEN" || opts.type === "ASKED_OPEN_REMINDER" || opts.type === "NOT_NOW";
+    await tx.reminder.updateMany({ where, data: done ? { status: "DONE", doneAt: new Date(), ...pending } : { status: "CANCELED", ...pending } });
+    await logActivity({ source: "SYSTEM", action: done ? "reminder.auto_done" : "reminder.auto_canceled", contactId, summary: `${done ? "Odbyte" : "Anulowane"} przypomnienie o pytaniu o rozmowę: ${await contactName(contactId, tx)}` }, tx);
+    return done ? "done" : "canceled";
+  }
+  if (!opts.thankedAt || contact.archived || hasOpen) return null;
+  const date = askOpenDate(opts.thankedAt);
+  const dueAt = parseDateInput(date);
+  if (!dueAt) return null;
+  await tx.reminder.create({ data: { contactId, kind: "ASK_OPEN", dueAt, allDay: true, note: ASK_OPEN_NOTE, source: "AUTO", ...pending } });
+  await logActivity({ source: "SYSTEM", action: "reminder.auto_created", contactId, summary: `Automatyczne przypomnienie o pytaniu o rozmowę (${date}): ${await contactName(contactId, tx)}` }, tx);
+  return "created";
+}
+
 /**
  * Przypomnienie „rozważ archiwizację” (INVITE_STALE): otwarte anulujemy, gdy kontakt przestał spełniać regułę; z `create` (nowe oglądanie)
  * zakładamy je, najwyżej raz na kontakt (liczy się też zamknięte i anulowane) i tylko z terminem od dziś: zaległe pokazuje filtr listy.
@@ -231,6 +264,7 @@ export async function syncStaleInvites(contactIds: string[]): Promise<void> {
  * Wywoływane z addContactEvent (w tej samej transakcji):
  *  - wycofanie zaproszenia → przypomnienie RECONNECT za 3 tygodnie (o ile kontakt nie ma już otwartego),
  *  - ponowne zaproszenie (INVITE_SENT) → zamyka otwarty RECONNECT jako odbyty,
+ *  - podziękowanie i dalsze kroki → przypomnienie o pytaniu o rozmowę (`syncAskOpenTx`),
  *  - każde zdarzenie → sprawdza przypomnienie o archiwizacji (nowe powstaje tylko po oglądaniu profilu).
  */
 export async function applyEventAutomations(tx: Tx, contactId: string, type: string, occurredAt: Date, opts: { skipFollowUps?: boolean } = {}) {
@@ -255,5 +289,6 @@ export async function applyEventAutomations(tx: Tx, contactId: string, type: str
       data: { status: "DONE", doneAt: new Date(), syncState: "PENDING", syncAttempts: 0, syncError: null },
     });
   }
+  await syncAskOpenTx(tx, contactId, { type, thankedAt: type === "THANKS_SENT" ? occurredAt : undefined });
   await syncStaleInviteTx(tx, contactId, { create: type === "VIEWED_MY_PROFILE" });
 }
