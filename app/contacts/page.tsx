@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
   ADDED_RANGES,
@@ -115,6 +116,10 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
 
   const filtersKey = JSON.stringify([filters.q, filters.location, filters.occupation, filters.stage, filters.source, filters.added, filters.tag, filters.otw, filters.viewed, filters.dup, filters.stale, filters.staleMonths, filters.thread, filters.archived]);
 
+  // Zastosowanie filtrów (`open=1` wysyła tylko formularz „Filtry”) z jednym wynikiem otwiera od razu kartę kontaktu.
+  // Linki (w tym „wróć do listy” na karcie, stronicowanie, sortowanie) nie mają tego parametru, więc listę z jednym wierszem nadal widać.
+  if (sp.open === "1" && hasFilters && total === 1) redirect(cardHref(contacts[0].id, filters, page));
+
   const multiOpen = done.archived > 0 || done.restored > 0 || done.skipped > 0 || Boolean(sp.brak || sp.powod);
 
   const active: string[] = [];
@@ -182,6 +187,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
           method="get"
           action="/contacts"
         >
+          <input type="hidden" name="open" value="1" />
           {filters.sort && (
             <>
               <input type="hidden" name="sort" value={filters.sort} />
