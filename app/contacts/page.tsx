@@ -51,15 +51,15 @@ const COLUMNS: { label: string; key: SortKey; hint?: string }[] = [
   { label: "Etap", key: "stage" },
   { label: "Tagi", key: "tags", hint: "wg liczby tagów" },
   { label: "Ostatnia aktywność", key: "activity" },
-  { label: "Dodano", key: "added", hint: "data dodania do bazy; pierwsze kliknięcie: najnowsze na górze" },
+  { label: "Dodano", key: "added", hint: "data dodania do bazy; domyślnie najnowsze na górze" },
 ];
 
-/** Kliknięcie: rosnąco → malejąco → bez sortowania (kolejność dodania) → rosnąco… Zmiana sortowania wraca na stronę 1. */
+/** Kliknięcie: rosnąco → malejąco → bez sortowania (od najnowszych) → rosnąco… Zmiana sortowania wraca na stronę 1. */
 function sortHref(f: ContactFilters, key: SortKey): string {
-  // "Dodano" zaczyna od najnowszych (malejąco), reszta od rosnąco
-  const [one, two] = key === "added" ? (["desc", "asc"] as const) : (["asc", "desc"] as const);
-  if (f.sort !== key) return pageHref({ ...f, sort: key, dir: one }, 1);
-  if (f.dir === one) return pageHref({ ...f, sort: key, dir: two }, 1);
+  // "Dodano" przełącza tylko domyślną kolejność i "od najstarszych" (malejąco byłoby tym samym co domyślna)
+  if (key === "added" && f.sort === key && f.dir === "asc") return pageHref({ ...f, sort: "", dir: "" }, 1);
+  if (f.sort !== key || (key === "added" && f.dir === "desc")) return pageHref({ ...f, sort: key, dir: "asc" }, 1);
+  if (f.dir === "asc") return pageHref({ ...f, sort: key, dir: "desc" }, 1);
   return pageHref({ ...f, sort: "", dir: "" }, 1);
 }
 
@@ -147,7 +147,7 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
           ? `sortowanie: ${COLUMNS.find((c) => c.key === filters.sort)?.label} ${filters.dir === "desc" ? "malejąco" : "rosnąco"}`
           : filters.dup
             ? "osoby o tym samym imieniu i nazwisku obok siebie"
-            : "kolejność dodania"}
+            : "od ostatnio dodanych"}
       </p>
 
       {(done.archived > 0 || done.restored > 0 || sp.brak || sp.powod || done.skipped > 0) && (
@@ -378,7 +378,8 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
                 const active = filters.sort === c.key;
                 const asc = active && filters.dir === "asc";
                 const Icon = !active ? ChevronsUpDown : asc ? ArrowUp : ArrowDown;
-                const next = !active ? "rosnąco" : asc ? "malejąco" : "kolejność dodania";
+                const added = c.key === "added";
+                const next = !active || (added && !asc) ? "rosnąco" : asc && !added ? "malejąco" : "od najnowszych";
                 return (
                   <TableHead
                     key={c.key}

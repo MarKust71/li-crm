@@ -50,7 +50,7 @@ export type ContactFilters = {
   /** Wątek LinkedIn: tylko kontakty z zapisanym wątkiem / tylko bez niego. */
   thread: "" | "with" | "without";
   archived: ArchivedFilter;
-  /** Pusty = kolejność dodania ("naturalna"), czyli createdAt, id. */
+  /** Pusty = domyślna kolejność: od ostatnio dodanych (createdAt, id malejąco). */
   sort: SortKey | "";
   dir: SortDir | "";
   page: number;
@@ -196,13 +196,13 @@ function toRow({ _count, ...r }: Row, lastActivity: Date | null) {
 
 /**
  * Kolejność w bazie: Postgres nie gwarantuje żadnej "naturalnej" kolejności bez ORDER BY, a stronicowanie
- * wymaga kolejności stabilnej. Bez sortowania używamy więc kolejności dodania (createdAt, id).
+ * wymaga kolejności stabilnej. Bez sortowania lista idzie od ostatnio dodanych (createdAt, id malejąco).
  * Sortowania po nazwie, etapie i tagach robimy w pamięci (idsByColumns): baza ma kolację en_US, która źle układa polskie litery
  * (np. "Ł"), a kolejność w aplikacji nie zależy od ustawień bazy (lokalnej i produkcyjnej).
  */
 function orderByFor(f?: ContactFilters): Prisma.ContactOrderByWithRelationInput[] {
-  // "Dodano" sortujemy w bazie po createdAt (id dla stabilności); pozostałe przypadki to kolejność dodania rosnąco
-  const dir = f?.sort === "added" && f.dir === "desc" ? "desc" : "asc";
+  // rosnąco tylko po wybraniu "Dodano" od najstarszych; id dla stabilności
+  const dir = f?.sort === "added" && f.dir === "asc" ? "asc" : "desc";
   return [{ createdAt: dir }, { id: dir }];
 }
 
