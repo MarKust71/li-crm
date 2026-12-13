@@ -115,6 +115,8 @@ Schemat bazy: `prisma/schema.prisma`.
   `getCollapseFilters`/`setCollapseFilters` w `lib/settings.ts`; brak wpisu = włączone; zmiana: wpis `settings.contacts_list`). Wyłączone = rozwinięta, gdy są filtry.
   Zwijanie robi `key` z filtrami (`filtersKey`) na `<details>`, bo sam `open` nie zwinie sekcji rozwiniętej ręcznie; ponowne „Filtruj” bez zmiany filtrów jej nie zwija.
   Nowy filtr listy dopisz też do `filtersKey`.
+- Jeden wynik filtrowania otwiera od razu kartę kontaktu: formularz „Filtry” wysyła `open=1` i tylko z nim `app/contacts/page.tsx` przekierowuje (przy aktywnym
+  filtrze). Nie dopisuj `open` do `filtersQuery`: „wróć do listy” na karcie odsyłałoby z powrotem na kartę.
 - Sekcje „Przypomnienia” i „Historia” na karcie kontaktu są zwijane i domyślnie zwinięte (`CollapsibleCard` w `app/contacts/[id]/page.tsx`, natywny `<details>`
   bez zapamiętywania stanu; licznik zostaje w tytule). Nowe zwijane karty rób tym samym komponentem. Spec 13.11.
 - Zdjęcia profilowe: kopia miniatury w bazie (`ProfilePhoto`, klucz = adres profilu), bo linki LinkedIn wygasają po ok. tygodniu; szczegóły w `.claude/rules/ingest.md`, spec 13.12.
