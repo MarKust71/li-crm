@@ -61,12 +61,19 @@ export function crmContactUrl(appOrigin: string | null | undefined, contactId: s
   return appOrigin ? `${appOrigin.replace(/\/+$/, "")}/contacts/${contactId}` : null;
 }
 
-export function buildDescription(input: { reminderId: string; profileUrl: string; threadUrl?: string | null; crmUrl?: string | null; salutation?: string | null; note: string | null; email: string | null; phone: string | null }): string {
+/** Linki do akcji na przypomnieniu (strony potwierdzenia w aplikacji); null, gdy nie znamy adresu aplikacji. */
+export function reminderActionLinks(appOrigin: string | null | undefined, reminderId: string): string | null {
+  if (!appOrigin) return null;
+  const base = `${appOrigin.replace(/\/+$/, "")}/reminders/${reminderId}`;
+  return [`✓ Zrobione: ${base}/done`, `→ Przesuń: ${base}/reschedule`, `✕ Anuluj: ${base}/cancel`].join("\n");
+}
+
+export function buildDescription(input: { reminderId: string; profileUrl: string; threadUrl?: string | null; crmUrl?: string | null; actions?: string | null; salutation?: string | null; note: string | null; email: string | null; phone: string | null }): string {
   // opis jest budowany przy tworzeniu wydarzenia i przy każdej aktualizacji (nadpisywany w całości);
   // wątek LinkedIn (jeśli kontakt go ma) jest zaraz po profilu, a link do karty kontaktu w aplikacji po nim.
   // „Zwrot: …” czyta workflow n8n przeglądający jutrzejsze „BOM:”, żeby spersonalizować szkic e-maila: nie zmieniaj etykiety.
   const salutation = input.salutation?.trim();
-  return [input.profileUrl, input.threadUrl ? `Wątek: ${input.threadUrl}` : null, input.crmUrl ? `CRM: ${input.crmUrl}` : null, salutation ? `Zwrot: ${salutation}` : null, input.note, input.email, input.phone, `${ID_MARKER}${input.reminderId}`].filter(Boolean).join("\n\n");
+  return [input.profileUrl, input.threadUrl ? `Wątek: ${input.threadUrl}` : null, input.crmUrl ? `CRM: ${input.crmUrl}` : null, input.actions, salutation ? `Zwrot: ${salutation}` : null, input.note, input.email, input.phone, `${ID_MARKER}${input.reminderId}`].filter(Boolean).join("\n\n");
 }
 
 export type EventTimes = { allDay: boolean; startDate: string; endDate: string; startDateTime: string; endDateTime: string };
@@ -122,7 +129,7 @@ export function planOp(r: ReminderForOp, appOrigin: string | null = null): SyncO
   if (r.status === "CANCELED") {
     return r.googleEventId ? { ...base, op: "delete", eventId: r.googleEventId, description: null } : null;
   }
-  const description = buildDescription({ reminderId: r.id, profileUrl: r.contact.profileUrl, threadUrl: r.contact.threadUrl, crmUrl: crmContactUrl(appOrigin, r.contact.id), salutation: r.contact.salutation, note: r.note, email: r.contact.email, phone: r.contact.phone });
+  const description = buildDescription({ reminderId: r.id, profileUrl: r.contact.profileUrl, threadUrl: r.contact.threadUrl, crmUrl: crmContactUrl(appOrigin, r.contact.id), actions: r.status === "OPEN" ? reminderActionLinks(appOrigin, r.id) : null, salutation: r.contact.salutation, note: r.note, email: r.contact.email, phone: r.contact.phone });
   if (!r.googleEventId) return { ...base, op: "create", eventId: null, description };
   return { ...base, op: "update", eventId: r.googleEventId, description };
 }

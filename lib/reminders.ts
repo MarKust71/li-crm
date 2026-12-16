@@ -84,6 +84,11 @@ export async function listContactReminders(contactId: string): Promise<ReminderR
   });
 }
 
+/** Przypomnienie dla strony akcji otwieranej z wydarzenia w kalendarzu (także zamknięte: strona pokazuje wtedy jego stan). */
+export async function getReminder(id: string): Promise<ReminderRow | null> {
+  return prisma.reminder.findUnique({ where: { id }, select: SELECT });
+}
+
 // ───────────────────────── zapis ─────────────────────────
 
 export async function createReminder(input: {
@@ -139,8 +144,8 @@ export async function rescheduleReminder(id: string, dueDate: string): Promise<R
 }
 
 /** Anulowanie zostawia wiersz w bazie (status CANCELED), żeby n8n mógł skasować wydarzenie w kalendarzu Google. */
-export async function cancelReminder(id: string): Promise<ReminderResult> {
-  const r = await prisma.reminder.updateMany({ where: { id, status: { not: "CANCELED" } }, data: { status: "CANCELED", syncState: "PENDING", syncAttempts: 0, syncError: null } });
+export async function cancelReminder(id: string, opts: { onlyOpen?: boolean } = {}): Promise<ReminderResult> {
+  const r = await prisma.reminder.updateMany({ where: { id, status: opts.onlyOpen ? "OPEN" : { not: "CANCELED" } }, data: { status: "CANCELED", syncState: "PENDING", syncAttempts: 0, syncError: null } });
   if (r.count === 1) await logReminder(id, "canceled", "Przypomnienie anulowane");
   return r.count === 1 ? { ok: true } : { ok: false, error: "notfound" };
 }

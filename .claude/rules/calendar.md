@@ -22,3 +22,8 @@ paths:
 - Spotkania w kalendarzu to zdarzenia `BOM_SCHEDULED` i `FOLLOW_UP` z `scheduledAt`. Stan BOM (odbyty `v `, nieobecność `x `,
   odwołany = usunięcie wydarzenia) wynika z historii kontaktu (`meetingOutcome`). `FOLLOW_UP` wymaga terminu i odbytego BOM
   (`BOM_COMPLETED`) i nie zmienia etapu. Usunięcie takiego zdarzenia zostawia `CalendarTombstone`, żeby n8n skasował wydarzenie.
+
+- Linki akcji w opisie otwartych przypomnień (`reminderActionLinks`: „Zrobione”, „Przesuń”, „Anuluj”; nie ma ich przy BOM i FU) prowadzą na
+  `/reminders/<id>/<done|reschedule|cancel>` (`app/reminders/[id]/[action]/page.tsx`). Samo otwarcie strony niczego nie zmienia (podgląd linku, prefetch): zapisuje
+  dopiero przycisk (`reminderLinkAction`), i tylko gdy przypomnienie jest jeszcze otwarte. Bez `AUTH_ORIGIN` linków nie ma. Niezależnie od linków działa dawna
+  konwencja: `v `, `x ` i `- ` na początku tytułu = zrobione (`x ` to NIE anulowanie), usunięcie wydarzenia = anulowanie.

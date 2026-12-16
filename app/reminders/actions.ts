@@ -91,3 +91,31 @@ export async function cancelReminderAction(formData: FormData) {
   const id = text(formData.get("reminderId"), 64);
   await done(safeBack(formData.get("back")), id ? await cancelReminder(id) : { ok: false, error: "notfound" });
 }
+
+/**
+ * Akcja ze strony otwieranej linkiem z wydarzenia w kalendarzu (`/reminders/<id>/<akcja>`). Działa tylko na otwartym przypomnieniu:
+ * link w kalendarzu bywa nieaktualny. Po zapisie wraca na tę samą stronę, która pokazuje nowy stan.
+ */
+export async function reminderLinkAction(formData: FormData) {
+  await requireAccess();
+  const id = text(formData.get("reminderId"), 64);
+  if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) redirect("/today?error=notfound");
+  const op = formData.get("op");
+
+  let page: "done" | "cancel" | "reschedule";
+  let result: ReminderResult;
+  if (op === "done") {
+    page = "done";
+    result = await completeReminder(id);
+  } else if (op === "cancel") {
+    page = "cancel";
+    result = await cancelReminder(id, { onlyOpen: true });
+  } else {
+    page = "reschedule";
+    const today = todayWarsaw();
+    const date = op === "tomorrow" ? addDays(today, 1) : op === "week" ? addDays(today, 7) : text(formData.get("dueDate"), 10);
+    result = date && DATE_RE.test(date) ? await rescheduleReminder(id, date) : { ok: false, error: "date" };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/reminders/${id}/${page}?${result.ok ? "ok=1" : `error=${result.error === "date" ? "date" : "notfound"}`}`);
+}
