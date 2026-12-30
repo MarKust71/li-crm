@@ -14,6 +14,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { filtersQuery, parseFilters } from "@/lib/contacts";
 import { SOURCE_LABEL } from "@/lib/labels";
 import { CANDIDATE_PAGE_SIZE, CANDIDATE_SOURCES, candidateCounts, candidateMatches, listCandidates, parseCandidateFilters, type CandidateFilters } from "@/lib/candidates";
+import { photoDates } from "@/lib/profile-photo";
 import { acceptCandidatesAction, rejectCandidatesAction, restoreCandidatesAction } from "./actions";
 import { SamePersonList } from "./same-person";
 
@@ -58,6 +59,7 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const filters = parseCandidateFilters(sp);
   const [{ rows, total, pages, page }, counts, matches] = await Promise.all([listCandidates(filters), candidateCounts(), candidateMatches(filters)]);
+  const photos = await photoDates(rows.map((c) => c.profileUrl));
   const matched = new Set(matches.map((m) => m.candidate.id));
   const mergedId = typeof sp.polaczono === "string" ? sp.polaczono : null;
   const rejectedView = filters.status === "REJECTED";
@@ -104,7 +106,7 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
       {sp.brak && <Alert variant="destructive"><AlertDescription>Nic nie zaznaczono.</AlertDescription></Alert>}
 
       <p className="text-sm text-muted-foreground">
-        Osoby z importów z rozszerzenia (People you may know, More profiles, lista oglądających, strona profilu) czekają tu na Twoją decyzję: dodaj te, którymi chcesz się zająć (powstanie kontakt „Zebrany”), resztę odrzuć.
+        Osoby z importów z rozszerzenia (People you may know, More profiles, lista oglądających, wyniki wyszukiwania, sugestie zaproszeń, strona profilu) czekają tu na Twoją decyzję: dodaj te, którymi chcesz się zająć (powstanie kontakt „Zebrany”), resztę odrzuć.
         Kontaktów, które już są w bazie, poczekalnia nie dotyczy.
       </p>
 
@@ -186,6 +188,12 @@ async function InboxContent({ searchParams }: { searchParams: SP }) {
               <li key={c.id}>
                 <label className="flex cursor-pointer items-start gap-3 px-3 py-2 text-sm hover:bg-muted/50">
                   <input type="checkbox" name="ids" value={c.id} className="mt-1" />
+                  {photos.has(c.profileUrl) ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- prywatna trasa za logowaniem, bez optymalizacji obrazów
+                    <img src={`/inbox/${c.id}/photo?v=${photos.get(c.profileUrl)!.getTime()}`} alt="" width={48} height={48} loading="lazy" className="size-12 shrink-0 rounded-full object-cover" />
+                  ) : (
+                    <span aria-hidden className="size-12 shrink-0 rounded-full bg-muted" />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2">
                       <a href={c.profileUrl} target="_blank" rel="noopener noreferrer" className="font-medium underline">
