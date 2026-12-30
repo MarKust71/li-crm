@@ -226,13 +226,13 @@ export function profileReportText(r: ProfileReport): string {
   return lines.join("\n").slice(0, 3900);
 }
 
-// ───────────── „People you may know” (content4.js, source "people_you_may_know") ─────────────
+// ───────────── Listy osób: PYMK, More profiles, wyniki wyszukiwania, sugestie zaproszeń (content4/7/2/5.js) ─────────────
 
-export type PymkInput = { name: string; profileUrl: unknown; occupation: string | null; openToWork: OtwReading };
+export type PymkInput = { name: string; profileUrl: unknown; occupation: string | null; location: string | null; openToWork: OtwReading };
 
 export const MAX_PYMK = 300;
 
-/** Walidacja ładunku z n8n: `{ source: "people_you_may_know", results: [{ name, profileUrl, occupation, openToWork? }] }`. */
+/** Walidacja ładunku z n8n: `{ source, results: [{ name, profileUrl, occupation, location?, openToWork? }] }`; ten sam kształt mają wszystkie listy osób (`expectedSource`). */
 export function parsePymkPayload(
   body: unknown,
   expectedSource: string = "people_you_may_know",
@@ -251,7 +251,7 @@ export function parsePymkPayload(
       invalid++;
       continue;
     }
-    items.push({ name, profileUrl: o.profileUrl, occupation: text(o.occupation, 300), openToWork: parseOpenToWork(o.openToWork) });
+    items.push({ name, profileUrl: o.profileUrl, occupation: text(o.occupation, 300), location: text(o.location, 200), openToWork: parseOpenToWork(o.openToWork) });
   }
   return { ok: true, items, invalid };
 }
@@ -272,6 +272,8 @@ export type PymkReport = {
   known: number;
   /** znane kontakty, którym uzupełniono puste „Zajęcie” */
   occupationFilled: number;
+  /** znane kontakty, którym uzupełniono pustą „Lokalizację” */
+  locationFilled: number;
   /** znane kontakty, którym włączono „Open to work” */
   openToWorkSet: number;
   /** znane kontakty, którym wyłączono „Open to work” (status zniknął) */
@@ -287,6 +289,7 @@ export function pymkReportText(r: PymkReport, title = "People you may know"): st
   if (r.openToWorkSet) lines.push(`Włączono Open to work u kontaktów: ${r.openToWorkSet}`);
   if (r.openToWorkCleared) lines.push(`Wyłączono Open to work u kontaktów: ${r.openToWorkCleared}`);
   if (r.occupationFilled) lines.push(`Uzupełniono zajęcie u kontaktów: ${r.occupationFilled}`);
+  if (r.locationFilled) lines.push(`Uzupełniono lokalizację u kontaktów: ${r.locationFilled}`);
   if (r.skipped) lines.push(`Pominięto (brak imienia lub adresu): ${r.skipped}`);
   if (r.queued.length) {
     lines.push("", "<b>Nowe w poczekalni</b>", ...r.queued.slice(0, 10).map((c) => `• ${link(c.name, c.profileUrl)}${c.openToWork ? " 🟢" : ""}`));
@@ -296,13 +299,14 @@ export function pymkReportText(r: PymkReport, title = "People you may know"): st
   return lines.join("\n").slice(0, 3900);
 }
 
-// ───────────── Wpisy dziennika o konkretnych osobach (trzy masowe importy) ─────────────
+// ───────────── Wpisy dziennika o konkretnych osobach (importy masowe) ─────────────
 
 export type ContactChange = {
   name: string;
   /** moment nowo zapisanego wyświetlenia profilu */
   viewedAt?: Date;
   occupationFilled?: boolean;
+  locationFilled?: boolean;
   openToWork?: "on" | "off";
 };
 
@@ -311,6 +315,7 @@ export function contactChangeText(origin: string, c: ContactChange): string {
   const parts: string[] = [];
   if (c.viewedAt) parts.push(`nowe wyświetlenie ${warsawDateOf(c.viewedAt).split("-").reverse().join(".")}`);
   if (c.occupationFilled) parts.push("uzupełniono zajęcie");
+  if (c.locationFilled) parts.push("uzupełniono lokalizację");
   if (c.openToWork) parts.push(`Open to work ${c.openToWork === "on" ? "włączono" : "wyłączono"}`);
   return `${origin}: ${c.name} (${parts.join(", ")})`;
 }
