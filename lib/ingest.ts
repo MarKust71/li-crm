@@ -295,20 +295,28 @@ export async function ingestProfile(item: ProfileInput): Promise<{ report: Profi
   return { report, message: profileReportText(report) };
 }
 
+/** Importy będące zwykłą listą osób: nazwa w raporcie i dzienniku oraz akcja wpisu zbiorczego. */
+const PEOPLE_LISTS = {
+  PYMK: { label: "People you may know", action: "ingest.pymk" },
+  MORE_PROFILES: { label: "More profiles", action: "ingest.more_profiles" },
+  SEARCH: { label: "Wyniki wyszukiwania", action: "ingest.search_results" },
+  SUGGESTIONS: { label: "Sugestie zaproszeń", action: "ingest.invitation_suggestions" },
+} as const;
+
 /**
- * Przyjęcie osób z popupu „People you may know” (content4.js, przez n8n). Nowe osoby NIE zakładają kontaktów: trafiają do poczekalni
+ * Przyjęcie listy osób z rozszerzenia (przez n8n): PYMK, More profiles, wyniki wyszukiwania, sugestie zaproszeń. Nowe osoby NIE zakładają kontaktów: trafiają do poczekalni
  * (lib/candidates.ts, strona /inbox), gdzie użytkownik wybiera, kogo dodać, a kogo odrzucić; odrzuceni nie wracają przy kolejnych importach.
  * Znany kontakt: puste „Zajęcie” uzupełniane (niepustego nie nadpisujemy), „Open to work” ustawiane wg odczytu (true/false; brak pola = bez zmiany);
- * zarchiwizowany zostaje zarchiwizowany. Imię pochodzi z przycisku „Invite … to connect” tej samej karty, więc bez straży imienia jak przy liście oglądających.
+ * pusta „Lokalizacja” uzupełniana, jeśli lista ją podaje (wyniki wyszukiwania); zarchiwizowany zostaje zarchiwizowany. Imię pochodzi z tej samej karty,
+ * więc bez straży imienia jak przy liście oglądających.
  * Bez zdarzeń (etap się nie zmienia). Zapisy zbiorcze; ponowienie tego samego żądania jest bezpieczne.
  */
 export async function ingestPymk(
   items: PymkInput[],
   invalidCount: number,
-  kind: "PYMK" | "MORE_PROFILES" = "PYMK",
+  kind: keyof typeof PEOPLE_LISTS = "PYMK",
 ): Promise<{ report: PymkReport; message: string }> {
-  const label = kind === "MORE_PROFILES" ? "More profiles" : "People you may know";
-  const action = kind === "MORE_PROFILES" ? "ingest.more_profiles" : "ingest.pymk";
+  const { label, action } = PEOPLE_LISTS[kind];
   const report: PymkReport = {
     received: items.length + invalidCount,
     skipped: invalidCount,
@@ -318,12 +326,13 @@ export async function ingestPymk(
     rejected: 0,
     known: 0,
     occupationFilled: 0,
+    locationFilled: 0,
     openToWorkSet: 0,
     openToWorkCleared: 0,
   };
 
   const seen = new Set<string>();
-  const people: { profileUrl: string; name: string; occupation: string | null; openToWork: OtwReading }[] = [];
+  const people: { profileUrl: string; name: string; occupation: string | null; location: string | null; openToWork: OtwReading }[] = [];
   for (const item of items) {
     const profileUrl = normalizeProfileUrl(item.profileUrl);
     if (!profileUrl) {
@@ -332,12 +341,12 @@ export async function ingestPymk(
     }
     if (seen.has(profileUrl)) continue;
     seen.add(profileUrl);
-    people.push({ profileUrl, name: item.name, occupation: cleanOccupation(item.occupation), openToWork: item.openToWork });
+    people.push({ profileUrl, name: item.name, occupation: cleanOccupation(item.occupation), location: item.location, openToWork: item.openToWork });
   }
 
   const changes: ContactChanges = new Map();
   try {
-    const select = { id: true, profileUrl: true, name: true, occupation: true, openToWork: true } as const;
+    const select = { id: true, profileUrl: true, name: true, occupation: true, location: true, openToWork: true } as const;
     const known = await knownContacts(people.map((p) => p.profileUrl), select);
     report.known = known.size;
 
@@ -348,13 +357,19 @@ export async function ingestPymk(
     report.alreadyQueued = queue.pending;
     report.rejected = queue.rejected;
 
-    // znane kontakty: uzupełnienie pustego „Zajęcia” i „Open to work” wg odczytu
+    // znane kontakty: uzupełnienie pustych „Zajęcia” i „Lokalizacji” oraz „Open to work” wg odczytu
     const unique = onePerContact(people, known);
     const fills = unique.filter((p) => p.occupation && !cleanOccupation(known.get(p.profileUrl)!.occupation));
     if (fills.length) {
       await prisma.$transaction(fills.map((p) => prisma.contact.update({ where: { id: known.get(p.profileUrl)!.id }, data: { occupation: p.occupation } })));
       report.occupationFilled = fills.length;
       for (const p of fills) noteChange(changes, known.get(p.profileUrl)!, { occupationFilled: true });
+    }
+    const places = unique.filter((p) => p.location && !known.get(p.profileUrl)!.location?.trim());
+    if (places.length) {
+      await prisma.$transaction(places.map((p) => prisma.contact.update({ where: { id: known.get(p.profileUrl)!.id }, data: { location: p.location } })));
+      report.locationFilled = places.length;
+      for (const p of places) noteChange(changes, known.get(p.profileUrl)!, { locationFilled: true });
     }
     const otw = await syncOpenToWork(unique, known, changes);
     report.openToWorkSet = otw.set;
@@ -381,6 +396,7 @@ export async function ingestPymk(
       rejected: report.rejected,
       known: report.known,
       occupationFilled: report.occupationFilled,
+      locationFilled: report.locationFilled,
       openToWorkSet: report.openToWorkSet,
       openToWorkCleared: report.openToWorkCleared,
     },

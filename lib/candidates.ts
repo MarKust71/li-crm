@@ -12,7 +12,7 @@ import { prisma } from "./prisma";
 
 export const CANDIDATE_PAGE_SIZE = 100;
 
-export const CANDIDATE_SOURCES: Source[] = ["PYMK", "MORE_PROFILES", "VIEWERS", "PROFILE"];
+export const CANDIDATE_SOURCES: Source[] = ["PYMK", "MORE_PROFILES", "SEARCH", "SUGGESTIONS", "VIEWERS", "PROFILE"];
 
 export type CandidateFilters = { status: CandidateStatus; q: string; otw: boolean; source: Source | ""; page: number };
 
