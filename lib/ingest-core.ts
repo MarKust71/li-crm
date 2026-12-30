@@ -87,7 +87,7 @@ function decodeURIComponentSafe(v: string): string {
   }
 }
 
-export type ViewerInput = { name: string; profileUrl: unknown; occupation: string | null; viewedAt: string | null; openToWork: OtwReading };
+export type ViewerInput = { name: string; profileUrl: unknown; occupation: string | null; viewedAt: string | null; openToWork: OtwReading; photo: Uint8Array<ArrayBuffer> | null };
 
 export const MAX_VIEWERS = 200;
 
@@ -109,7 +109,7 @@ export function parseViewersPayload(
       invalid++;
       continue;
     }
-    items.push({ name, profileUrl: o.profileUrl, occupation: text(o.occupation, 300), viewedAt: text(o.viewedAt, 100), openToWork: parseOpenToWork(o.openToWork) });
+    items.push({ name, profileUrl: o.profileUrl, occupation: text(o.occupation, 300), viewedAt: text(o.viewedAt, 100), openToWork: parseOpenToWork(o.openToWork), photo: parsePhoto(o.photo) });
   }
   return { ok: true, items, invalid, scrapedAt: b.scrapedAt };
 }
@@ -228,11 +228,11 @@ export function profileReportText(r: ProfileReport): string {
 
 // ───────────── Listy osób: PYMK, More profiles, wyniki wyszukiwania, sugestie zaproszeń (content4/7/2/5.js) ─────────────
 
-export type PymkInput = { name: string; profileUrl: unknown; occupation: string | null; location: string | null; openToWork: OtwReading };
+export type PymkInput = { name: string; profileUrl: unknown; occupation: string | null; location: string | null; openToWork: OtwReading; photo: Uint8Array<ArrayBuffer> | null };
 
 export const MAX_PYMK = 300;
 
-/** Walidacja ładunku z n8n: `{ source, results: [{ name, profileUrl, occupation, location?, openToWork? }] }`; ten sam kształt mają wszystkie listy osób (`expectedSource`). */
+/** Walidacja ładunku z n8n: `{ source, results: [{ name, profileUrl, occupation, location?, openToWork?, photo? }] }`; ten sam kształt mają wszystkie listy osób (`expectedSource`). */
 export function parsePymkPayload(
   body: unknown,
   expectedSource: string = "people_you_may_know",
@@ -251,7 +251,7 @@ export function parsePymkPayload(
       invalid++;
       continue;
     }
-    items.push({ name, profileUrl: o.profileUrl, occupation: text(o.occupation, 300), location: text(o.location, 200), openToWork: parseOpenToWork(o.openToWork) });
+    items.push({ name, profileUrl: o.profileUrl, occupation: text(o.occupation, 300), location: text(o.location, 200), openToWork: parseOpenToWork(o.openToWork), photo: parsePhoto(o.photo) });
   }
   return { ok: true, items, invalid };
 }

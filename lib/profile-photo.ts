@@ -14,6 +14,26 @@ export async function saveProfilePhoto(profileUrl: string, data: Uint8Array<Arra
   return true;
 }
 
+/**
+ * Miniatury z list (100 px): tylko tam, gdzie pod adresem nie ma jeszcze zdjęcia, żeby nie zastąpić lepszego ze strony profilu (200 px).
+ * Odrzuconym w poczekalni nie zapisujemy (odrzucenie usuwa zdjęcie). Zwraca liczbę zapisanych.
+ */
+export async function saveListPhotos(people: { profileUrl: string; photo: Uint8Array<ArrayBuffer> | null }[]): Promise<number> {
+  const withPhoto = people.flatMap((p) => (p.photo ? [{ profileUrl: p.profileUrl, data: p.photo }] : []));
+  if (!withPhoto.length) return 0;
+  const rejected = new Set(
+    (await prisma.candidate.findMany({ where: { profileUrl: { in: withPhoto.map((p) => p.profileUrl) }, status: "REJECTED" }, select: { profileUrl: true } })).map((c) => c.profileUrl),
+  );
+  const data = withPhoto.filter((p) => !rejected.has(p.profileUrl));
+  return (await prisma.profilePhoto.createMany({ data, skipDuplicates: true })).count;
+}
+
+/** Zdjęcia dla listy adresów (poczekalnia): adres → data zapisu. */
+export async function photoDates(profileUrls: string[]): Promise<Map<string, Date>> {
+  const rows = await prisma.profilePhoto.findMany({ where: { profileUrl: { in: profileUrls } }, select: { profileUrl: true, updatedAt: true } });
+  return new Map(rows.map((r) => [r.profileUrl, r.updatedAt]));
+}
+
 /** Adres, pod którym leży zdjęcie kontaktu (aktualny ma pierwszeństwo, potem poprzednie od najnowszego), z datą zapisu; null = brak zdjęcia. */
 export async function findContactPhoto(contact: ContactUrls): Promise<{ profileUrl: string; updatedAt: Date } | null> {
   const urls = [contact.profileUrl, ...contact.previousUrls.map((u) => u.profileUrl)];

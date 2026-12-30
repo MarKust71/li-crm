@@ -5,7 +5,7 @@ import { resolveContactIds } from "./contact-urls";
 import { syncStaleInvites } from "./reminders";
 import { cleanOccupation } from "./contacts";
 import { contactChangeText, nameMatchesProfile, parseViewedAgo, profileReportText, FIELD_PL, pymkReportText, resolveScrapedAt, reportText, type ContactChange, type IngestReport, type ProfileInput, type ProfileReport, type OtwReading, type PymkInput, type PymkReport, type ViewerInput } from "./ingest-core";
-import { saveProfilePhoto } from "./profile-photo";
+import { saveListPhotos, saveProfilePhoto } from "./profile-photo";
 import { normalizeProfileUrl } from "./profile-url";
 import { prisma } from "./prisma";
 
@@ -109,7 +109,7 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
   };
 
   const seen = new Set<string>();
-  const people: { profileUrl: string; name: string; occupation: string | null; nameOk: boolean; viewed: ReturnType<typeof parseViewedAgo>; openToWork: OtwReading }[] = [];
+  const people: { profileUrl: string; name: string; occupation: string | null; nameOk: boolean; viewed: ReturnType<typeof parseViewedAgo>; openToWork: OtwReading; photo: Uint8Array<ArrayBuffer> | null }[] = [];
   for (const item of items) {
     const profileUrl = normalizeProfileUrl(item.profileUrl);
     if (!profileUrl) {
@@ -120,11 +120,12 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
     seen.add(profileUrl);
     const nameOk = nameMatchesProfile(item.name, profileUrl);
     // przy niezgodnym imieniu także „zajęcie” jest nie do zaufania (rozszerzenie wstawia tam prawdziwe imię)
-    people.push({ profileUrl, name: item.name, occupation: nameOk ? cleanOccupation(item.occupation) : null, nameOk, viewed: parseViewedAgo(item.viewedAt, scrapedAt), openToWork: item.openToWork });
+    people.push({ profileUrl, name: item.name, occupation: nameOk ? cleanOccupation(item.occupation) : null, nameOk, viewed: parseViewedAgo(item.viewedAt, scrapedAt), openToWork: item.openToWork, photo: nameOk ? item.photo : null });
   }
 
   const origin = "Kto oglądał profil";
   const changes: ContactChanges = new Map();
+  let photos = 0;
   try {
     const select = { id: true, profileUrl: true, name: true, occupation: true, archived: true, openToWork: true } as const;
     const known = await knownContacts(people.map((p) => p.profileUrl), select);
@@ -203,6 +204,7 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
       if (add.length) await prisma.candidateView.createMany({ data: add });
       report.queuedViews = add.length;
     }
+    photos = await saveListPhotos(people);
   } catch (e) {
     // to, co zdążyło się zapisać, ma zostać w dzienniku: ponowienie żądania uzna to już za niezmienione
     await logPeople(origin, changes, report.queued);
@@ -229,6 +231,7 @@ export async function ingestViewers(items: ViewerInput[], invalidCount: number, 
       duplicates: report.duplicates,
       unclearName: report.unclearName,
       archivedViewers: report.archivedViewers,
+      photos,
       openToWorkSet: report.openToWorkSet,
       openToWorkCleared: report.openToWorkCleared,
     },
@@ -332,7 +335,7 @@ export async function ingestPymk(
   };
 
   const seen = new Set<string>();
-  const people: { profileUrl: string; name: string; occupation: string | null; location: string | null; openToWork: OtwReading }[] = [];
+  const people: { profileUrl: string; name: string; occupation: string | null; location: string | null; openToWork: OtwReading; photo: Uint8Array<ArrayBuffer> | null }[] = [];
   for (const item of items) {
     const profileUrl = normalizeProfileUrl(item.profileUrl);
     if (!profileUrl) {
@@ -341,10 +344,11 @@ export async function ingestPymk(
     }
     if (seen.has(profileUrl)) continue;
     seen.add(profileUrl);
-    people.push({ profileUrl, name: item.name, occupation: cleanOccupation(item.occupation), location: item.location, openToWork: item.openToWork });
+    people.push({ profileUrl, name: item.name, occupation: cleanOccupation(item.occupation), location: item.location, openToWork: item.openToWork, photo: item.photo });
   }
 
   const changes: ContactChanges = new Map();
+  let photos = 0;
   try {
     const select = { id: true, profileUrl: true, name: true, occupation: true, location: true, openToWork: true } as const;
     const known = await knownContacts(people.map((p) => p.profileUrl), select);
@@ -376,6 +380,7 @@ export async function ingestPymk(
     report.openToWorkCleared = otw.cleared;
     // osoba, która stała się kontaktem inną drogą, nie powinna wisieć w poczekalni
     await dropCandidates([...known.keys()]);
+    photos = await saveListPhotos(people);
   } catch (e) {
     await logPeople(label, changes, report.queued);
     await logActivity({ source: "SYNC", action, level: "ERROR", summary: `${label}: błąd przetwarzania (${e instanceof Error ? e.message.slice(0, 200) : "nieznany"})` });
@@ -397,6 +402,7 @@ export async function ingestPymk(
       known: report.known,
       occupationFilled: report.occupationFilled,
       locationFilled: report.locationFilled,
+      photos,
       openToWorkSet: report.openToWorkSet,
       openToWorkCleared: report.openToWorkCleared,
     },
