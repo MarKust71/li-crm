@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ARCHIVE_REASONS, SOURCE_LABEL, STAGES, STAGE_LABEL } from "@/lib/labels";
+import { contactPhotoDates } from "@/lib/profile-photo";
 import { getCollapseFilters } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Kontakty · li-crm" };
@@ -119,6 +120,8 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
   // Zastosowanie filtrów (`open=1` wysyła tylko formularz „Filtry”) z jednym wynikiem otwiera od razu kartę kontaktu.
   // Linki (w tym „wróć do listy” na karcie, stronicowanie, sortowanie) nie mają tego parametru, więc listę z jednym wierszem nadal widać.
   if (sp.open === "1" && hasFilters && total === 1) redirect(cardHref(contacts[0].id, filters, page));
+
+  const photos = await contactPhotoDates(contacts.map((c) => c.id));
 
   const multiOpen = done.archived > 0 || done.restored > 0 || done.skipped > 0 || Boolean(sp.brak || sp.powod);
 
@@ -406,26 +409,36 @@ async function ContactsContent({ searchParams }: { searchParams: SearchParams })
                   <input type="checkbox" name="ids" value={c.id} aria-label={`Zaznacz: ${c.name}`} className="size-4 accent-primary" />
                 </TableCell>
                 <TableCell className="whitespace-normal">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link href={cardHref(c.id, filters, page)} className="font-semibold hover:underline">
-                      {c.name}
-                    </Link>
-                    {c.openToWork && <Badge>OTW</Badge>}
-                    {c.viewed && <Badge variant="secondary" title="Wyświetlił(a) mój profil">Viewed</Badge>}
-                    {c.archived && <Badge variant="outline">zarchiwizowany</Badge>}
-                  </div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
-                    {c.location && <span>{c.location} · </span>}
-                    {/* kontakt z zapisanym wątkiem ma link „Rozmowa” zamiast „Profil”: od razu widać, którym brakuje wątku */}
-                    {c.threadUrl ? (
-                      <a href={c.threadUrl} target="_blank" rel="noopener noreferrer" className="underline" title="Otwórz rozmowę na LinkedIn">
-                        Rozmowa ↗
-                      </a>
+                  <div className="flex items-start gap-3">
+                    {photos.has(c.id) ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- prywatna trasa za logowaniem, bez optymalizacji obrazów
+                      <img src={`/contacts/${c.id}/photo?v=${photos.get(c.id)!.getTime()}`} alt="" width={48} height={48} loading="lazy" className="size-12 shrink-0 rounded-full object-cover" />
                     ) : (
-                      <a href={c.profileUrl} target="_blank" rel="noopener noreferrer" className="underline" title="Otwórz profil na LinkedIn">
-                        Profil ↗
-                      </a>
+                      <span aria-hidden className="size-12 shrink-0 rounded-full bg-muted" />
                     )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link href={cardHref(c.id, filters, page)} className="font-semibold hover:underline">
+                          {c.name}
+                        </Link>
+                        {c.openToWork && <Badge>OTW</Badge>}
+                        {c.viewed && <Badge variant="secondary" title="Wyświetlił(a) mój profil">Viewed</Badge>}
+                        {c.archived && <Badge variant="outline">zarchiwizowany</Badge>}
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {c.location && <span>{c.location} · </span>}
+                        {/* kontakt z zapisanym wątkiem ma link „Rozmowa” zamiast „Profil”: od razu widać, którym brakuje wątku */}
+                        {c.threadUrl ? (
+                          <a href={c.threadUrl} target="_blank" rel="noopener noreferrer" className="underline" title="Otwórz rozmowę na LinkedIn">
+                            Rozmowa ↗
+                          </a>
+                        ) : (
+                          <a href={c.profileUrl} target="_blank" rel="noopener noreferrer" className="underline" title="Otwórz profil na LinkedIn">
+                            Profil ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </TableCell>
                 <TableCell className="min-w-48 max-w-80 whitespace-normal" title={c.occupation ?? undefined}>
